@@ -115,19 +115,28 @@ func (e *CreateEntryRequest) decodeEntryInput(v *validator.Validate) (EntryUserI
 	}, nil
 }
 
-func toQuestFromRow(q db.Quest, imageUrl *string) Quest {
+func toQuestFromRow(q db.Quest, imageUrl *string) (Quest, error) {
+	questType := QuestType(q.Type)
+	if !questType.IsValid() {
+		return Quest{}, fmt.Errorf("invalid quest type: %q", q.Type)
+	}
+
+	statusType := StatusType(q.Status)
+	if !statusType.IsValid() {
+		return Quest{}, fmt.Errorf("invalid quest status: %q", q.Status)
+	}
+
 	return Quest{
 		Id:          q.ID.String(),
 		UserId:      q.UserID,
 		Title:       q.Title,
 		Description: q.Description,
-		// TODO validate these 2
-		Type:      QuestType(q.Type),
-		Status:    StatusType(q.Status),
-		ImageUrl:  imageUrl,
-		CreatedAt: q.CreatedAt.Time,
-		UpdatedAt: q.UpdatedAt.Time,
-	}
+		Type:        questType,
+		Status:      statusType,
+		ImageUrl:    imageUrl,
+		CreatedAt:   q.CreatedAt.Time,
+		UpdatedAt:   q.UpdatedAt.Time,
+	}, nil
 }
 
 func toEntryFromRow(e db.QuestEntry) (Entry, error) {

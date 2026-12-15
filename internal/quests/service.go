@@ -86,16 +86,17 @@ func (s *srv) ListByUserId(
 	for _, row := range rows {
 		var imageUrl *string
 		if row.ImageKey != nil {
-			url, err := s.media.CreatePresignedGetUrl(ctx, *row.ImageKey)
+			imageUrl, err = s.media.CreatePresignedGetUrl(ctx, *row.ImageKey)
 			if err != nil {
 				slog.Error("Failed to create presigned get URL for quest image", "questId", row.ID, "imageKey", *row.ImageKey, "error", err)
-			} else {
-				imageUrl = &url
 			}
 		}
-		mappedQuest := toQuestFromRow(row, imageUrl)
+		mappedQuest, err := toQuestFromRow(row, imageUrl)
+		// Failure to map a quest doesn't fail the whole page
+		if err != nil {
+			slog.Error("Failed to map quest from database", "questId", row.ID, "error", err)
+		}
 		mappedQuests = append(mappedQuests, mappedQuest)
-
 	}
 
 	return pagination.Trim(mappedQuests, limit), nil
@@ -110,10 +111,10 @@ func (s *srv) Create(ctx context.Context, userId string, quest CreateQuestReques
 		return Quest{}, fmt.Errorf("invalid UUID format for quest id %q: %v", id, err)
 	}
 
-	// Image key is moved from tmp/ to questId/
+	// Image key is moved from tmp/ to quests/questId/
 	var newImageKey *string
 	if quest.ImageKey != nil {
-		newImageKey, err = s.media.PromoteTemporaryImage(ctx, userId, *quest.ImageKey, fmt.Sprintf("%s%s", media.QuestPath, id))
+		newImageKey, err = s.media.PromoteTemporaryImage(ctx, userId, *quest.ImageKey, media.QuestImagePath(id))
 		if err != nil {
 			return Quest{}, err
 		}
@@ -139,13 +140,13 @@ func (s *srv) Create(ctx context.Context, userId string, quest CreateQuestReques
 	}
 
 	if quest.ImageKey != nil {
-		// Event saved, delete the original image in tmp/
+		// Quest saved, delete the original image in tmp/
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		go s.media.DeleteTemporaryImage(ctx, *quest.ImageKey)
 	}
 
-	return toQuestFromRow(createdQuest, nil), nil
+	return toQuestFromRow(createdQuest, nil)
 }
 
 func (s *srv) GetById(ctx context.Context, userId string, questId string) (Quest, error) {
@@ -157,10 +158,10 @@ func (s *srv) GetById(ctx context.Context, userId string, questId string) (Quest
 
 	url, err := s.media.CreatePresignedGetUrl(ctx, *row.ImageKey)
 	if err != nil {
-		return Quest{}, err
+		slog.Error("Failed to create presigned get URL for quest image", "questId", row.ID, "imageKey", *row.ImageKey, "error", err)
 	}
 
-	return toQuestFromRow(row, &url), nil
+	return toQuestFromRow(row, url)
 }
 
 func (s *srv) Delete(ctx context.Context, userId string, questId string) error {
@@ -214,6 +215,8 @@ func (s *srv) CreateUserEntry(
 		s.cleanupEntryContent(ctx, content)
 		return Entry{}, err
 	}
+
+	// TODO can delete the original image in tmp/ here, but it will be deleted periodically anyway, so not urgent
 
 	createdEntry, err = s.withEntryImageUrl(ctx, createdEntry)
 	if err != nil {
@@ -303,8 +306,7 @@ func (s *srv) DeleteEntry(ctx context.Context, userId string, entryId string) er
 func (s *srv) prepareEntryContent(ctx context.Context, userId string, questId string, input EntryContentUserInput) (EntryContent, error) {
 	switch in := input.(type) {
 	case EntryImageContent:
-		// TODO move all dest path logic to media service to centralize it
-		newImageKey, err := s.media.PromoteTemporaryImage(ctx, userId, in.ImageKey, fmt.Sprintf("%s%s/%s%s", media.QuestPath, questId, media.EntryPath, uuid.New().String()))
+		newImageKey, err := s.media.PromoteTemporaryImage(ctx, userId, in.ImageKey, media.EntryImagePath(questId))
 		if err != nil {
 			return nil, err
 		}
@@ -344,7 +346,7 @@ func (s *srv) withEntryImageUrl(ctx context.Context, e Entry) (Entry, error) {
 		return Entry{}, err
 	}
 
-	img.ImageUrl = url
+	img.ImageUrl = *url
 	e.Content = img
 
 	return e, nil

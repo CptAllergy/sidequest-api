@@ -14,6 +14,7 @@ import (
 	"github.com/cptallergy/sidequest-api/internal/lib/auth"
 	"github.com/cptallergy/sidequest-api/internal/lib/pagination"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/mold/v4/modifiers"
 	"github.com/go-playground/validator/v10"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -813,10 +814,11 @@ func setupHandler(t *testing.T) (*Handler, *MockQuestService) {
 	t.Helper()
 
 	validate, err := setupValidator(t)
+	transform := modifiers.New()
 	require.NoError(t, err)
 
 	service := &MockQuestService{}
-	handler := NewHandler(service, validate)
+	handler := NewHandler(service, validate, transform)
 
 	return handler, service
 }

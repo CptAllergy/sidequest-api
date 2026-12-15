@@ -29,6 +29,7 @@ type Querier interface {
 	ListQuestsByUserIdAfter(ctx context.Context, arg ListQuestsByUserIdAfterParams) ([]Quest, error)
 	ListQuestsByUserIdFirst(ctx context.Context, arg ListQuestsByUserIdFirstParams) ([]Quest, error)
 	TouchQuest(ctx context.Context, id pgtype.UUID) error
+	UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

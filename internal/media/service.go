@@ -21,7 +21,7 @@ type Service interface {
 		objectKey string,
 		err error,
 	)
-	CreatePresignedGetUrl(ctx context.Context, imageKey string) (string, error)
+	CreatePresignedGetUrl(ctx context.Context, imageKey string) (*string, error)
 	PromoteTemporaryImage(ctx context.Context, userId string, imageKey string, dest string) (*string, error)
 	DeleteImage(ctx context.Context, imageKey string) error
 	DeleteQuestImages(ctx context.Context, questId string) error
@@ -61,12 +61,13 @@ func (s *srv) CreatePresignedPutUrl(
 	return uploadInfo, objectKey, nil
 }
 
-func (s *srv) CreatePresignedGetUrl(ctx context.Context, imageKey string) (string, error) {
+// CreatePresignedGetUrl generates a presigned URL for retrieving an image from storage. Returns a pointer to the URL string or an error if the operation fails.
+func (s *srv) CreatePresignedGetUrl(ctx context.Context, imageKey string) (*string, error) {
 	url, err := s.storage.PresignGetUrl(ctx, imageKey, GetImageUrlExpiration)
 	if err != nil {
-		return "", fmt.Errorf("%w: failed to create presigned get URL", err)
+		return nil, fmt.Errorf("%w: failed to create presigned get URL", err)
 	}
-	return url, nil
+	return &url, nil
 }
 
 // PromoteTemporaryImage moves an image from the temporary folder to a permanent location and returns the new image key.

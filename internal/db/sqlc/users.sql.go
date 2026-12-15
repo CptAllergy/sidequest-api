@@ -12,7 +12,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, username, display_name)
 VALUES ($1, $2, $3)
-RETURNING id, username, display_name, avatar_url, bio, created_at, updated_at
+RETURNING id, username, display_name, avatar_key, bio, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -28,7 +28,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.ID,
 		&i.Username,
 		&i.DisplayName,
-		&i.AvatarUrl,
+		&i.AvatarKey,
 		&i.Bio,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -37,7 +37,9 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 }
 
 const deleteUser = `-- name: DeleteUser :exec
-DELETE FROM users WHERE id = $1
+DELETE
+FROM users
+WHERE id = $1
 `
 
 func (q *Queries) DeleteUser(ctx context.Context, id string) error {
@@ -46,7 +48,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getUserById = `-- name: GetUserById :one
-SELECT id, username, display_name, avatar_url, bio, created_at, updated_at
+SELECT id, username, display_name, avatar_key, bio, created_at, updated_at
 FROM users
 WHERE id = $1
 `
@@ -58,7 +60,7 @@ func (q *Queries) GetUserById(ctx context.Context, id string) (User, error) {
 		&i.ID,
 		&i.Username,
 		&i.DisplayName,
-		&i.AvatarUrl,
+		&i.AvatarKey,
 		&i.Bio,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -67,10 +69,10 @@ func (q *Queries) GetUserById(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByIdForShare = `-- name: GetUserByIdForShare :one
-SELECT id, username, display_name, avatar_url, bio, created_at, updated_at
+SELECT id, username, display_name, avatar_key, bio, created_at, updated_at
 FROM users
 WHERE id = $1
-FOR SHARE
+    FOR SHARE
 `
 
 func (q *Queries) GetUserByIdForShare(ctx context.Context, id string) (User, error) {
@@ -80,7 +82,7 @@ func (q *Queries) GetUserByIdForShare(ctx context.Context, id string) (User, err
 		&i.ID,
 		&i.Username,
 		&i.DisplayName,
-		&i.AvatarUrl,
+		&i.AvatarKey,
 		&i.Bio,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -89,7 +91,7 @@ func (q *Queries) GetUserByIdForShare(ctx context.Context, id string) (User, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, display_name, avatar_url, bio, created_at, updated_at
+SELECT id, username, display_name, avatar_key, bio, created_at, updated_at
 FROM users
 WHERE username = $1
 `
@@ -101,7 +103,47 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.ID,
 		&i.Username,
 		&i.DisplayName,
-		&i.AvatarUrl,
+		&i.AvatarKey,
+		&i.Bio,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateUser = `-- name: UpdateUser :one
+UPDATE users
+SET username     = COALESCE($2, username),
+    display_name = COALESCE($3, display_name),
+    avatar_key   = COALESCE($4, avatar_key),
+    bio          = COALESCE($5, bio),
+    updated_at   = CURRENT_TIMESTAMP
+WHERE id = $1
+RETURNING id, username, display_name, avatar_key, bio, created_at, updated_at
+`
+
+type UpdateUserParams struct {
+	ID          string  `json:"id"`
+	Username    *string `json:"username"`
+	DisplayName *string `json:"displayName"`
+	AvatarKey   *string `json:"avatarKey"`
+	Bio         *string `json:"bio"`
+}
+
+func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUser,
+		arg.ID,
+		arg.Username,
+		arg.DisplayName,
+		arg.AvatarKey,
+		arg.Bio,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.AvatarKey,
 		&i.Bio,
 		&i.CreatedAt,
 		&i.UpdatedAt,

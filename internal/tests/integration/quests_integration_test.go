@@ -26,3 +26,6 @@ func TestIntegrationGetQuestsHandler(t *testing.T) {
 }
 
 // TODO test delete quest deletes all entries and images
+// TODO test fetching quest with unknown status or type (page of quests returns the page without the quest, single one returns 500)
+// TODO test to get quests with and without images (in page or by itself)
+// TODO tests for fields full of whitespaces, maybe could be in the handler tests

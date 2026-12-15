@@ -30,7 +30,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: TouchQuest :exec
-UPDATE quests SET updated_at = now() WHERE id = $1;
+UPDATE quests SET updated_at = CURRENT_TIMESTAMP WHERE id = $1;
 
 -- name: DeleteQuest :exec
 DELETE FROM quests WHERE id = $1;

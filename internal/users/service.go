@@ -3,8 +3,11 @@ package users
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"time"
 
 	db "github.com/cptallergy/sidequest-api/internal/db/sqlc"
+	"github.com/cptallergy/sidequest-api/internal/media"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,51 +19,61 @@ type store interface {
 	GetUserById(ctx context.Context, id string) (db.User, error)
 	GetUserByUsername(ctx context.Context, username string) (db.User, error)
 	DeleteUser(ctx context.Context, id string) error
+	UpdateUser(ctx context.Context, arg db.UpdateUserParams) (db.User, error)
 }
 
 type srv struct {
 	store store
+	media media.Service
 }
 
-func NewService(store store) Service {
-	return &srv{store}
+func NewService(store store, media media.Service) Service {
+	return &srv{store, media}
 }
 
-func (s *srv) Create(ctx context.Context, userId string, user CreateUserRequest) (db.User, error) {
+func (s *srv) Create(ctx context.Context, userId string, user CreateUserRequest) (User, error) {
 	dbUserParams := db.CreateUserParams{ID: userId, Username: user.Username, DisplayName: user.Username}
-	savedUser, err := s.store.CreateUser(ctx, dbUserParams)
+	createdUser, err := s.store.CreateUser(ctx, dbUserParams)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-			return db.User{}, ErrUsernameTaken
+			return User{}, ErrUsernameTaken
 		}
-		return db.User{}, err
+		return User{}, err
 	}
-	return savedUser, nil
+	return toUserFromRow(createdUser, nil), nil
 }
 
-func (s *srv) GetByUsername(ctx context.Context, username string) (db.User, error) {
-	savedUser, err := s.store.GetUserByUsername(ctx, username)
+func (s *srv) GetByUsername(ctx context.Context, username string) (User, error) {
+	row, err := s.store.GetUserByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return db.User{}, ErrNotFound
+			return User{}, ErrNotFound
 		}
-		return db.User{}, err
+		return User{}, err
 	}
 
-	return savedUser, nil
+	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+	if err != nil {
+		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	}
+	return toUserFromRow(row, url), nil
 }
 
-func (s *srv) GetById(ctx context.Context, id string) (db.User, error) {
-	savedUser, err := s.store.GetUserById(ctx, id)
+func (s *srv) GetById(ctx context.Context, id string) (User, error) {
+	row, err := s.store.GetUserById(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return db.User{}, ErrNotFound
+			return User{}, ErrNotFound
 		}
-		return db.User{}, err
+		return User{}, err
 	}
 
-	return savedUser, nil
+	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+	if err != nil {
+		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	}
+	return toUserFromRow(row, url), nil
 }
 
 func (s *srv) Delete(ctx context.Context, id string) error {
@@ -75,4 +88,59 @@ func (s *srv) Delete(ctx context.Context, id string) error {
 	}
 
 	return nil
+}
+
+func (s *srv) Update(ctx context.Context, userId string, user UpdateUserRequest) (User, error) {
+	if user.Username == nil && user.DisplayName == nil && user.AvatarKey == nil && user.Bio == nil {
+		return User{}, ErrEmptyUpdate
+	}
+
+	// Image key is moved from tmp/ to users/userId/
+	var (
+		newAvatarKey *string
+		err          error
+	)
+	if user.AvatarKey != nil {
+		newAvatarKey, err = s.media.PromoteTemporaryImage(ctx, userId, *user.AvatarKey, media.UserImagePath(userId))
+		if err != nil {
+			return User{}, err
+		}
+	}
+
+	dbUserParams := db.UpdateUserParams{
+		ID:          userId,
+		Username:    user.Username,
+		DisplayName: user.DisplayName,
+		AvatarKey:   newAvatarKey,
+		Bio:         user.Bio,
+	}
+
+	row, err := s.store.UpdateUser(ctx, dbUserParams)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, ErrNotFound
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+			return User{}, ErrUsernameTaken
+		}
+		if newAvatarKey != nil {
+			// TODO This can fail, check if transactional outbox pattern is needed to delete the image later
+			s.media.DeleteOrphanedImage(ctx, *newAvatarKey)
+		}
+		return User{}, err
+	}
+
+	if user.AvatarKey != nil {
+		// User saved, delete the original image in tmp/
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		go s.media.DeleteTemporaryImage(ctx, *user.AvatarKey)
+	}
+
+	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+	if err != nil {
+		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	}
+	return toUserFromRow(row, url), nil
 }

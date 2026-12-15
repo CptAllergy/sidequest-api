@@ -9,6 +9,7 @@ import (
 	"github.com/cptallergy/sidequest-api/internal/lib/httpx"
 	"github.com/cptallergy/sidequest-api/internal/lib/pagination"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/mold/v4"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -22,14 +23,16 @@ type Service interface {
 }
 
 type Handler struct {
-	srv      Service
-	validate *validator.Validate
+	srv       Service
+	validate  *validator.Validate
+	transform *mold.Transformer
 }
 
-func NewHandler(srv Service, validate *validator.Validate) *Handler {
+func NewHandler(srv Service, validate *validator.Validate, transform *mold.Transformer) *Handler {
 	return &Handler{
 		srv,
 		validate,
+		transform,
 	}
 }
 

@@ -6,16 +6,21 @@ import (
 
 	"github.com/cptallergy/sidequest-api/internal/lib/auth"
 	"github.com/cptallergy/sidequest-api/internal/lib/httpx"
+	"github.com/go-playground/mold/v4"
+	"github.com/go-playground/validator/v10"
 )
 
 type Handler struct {
-	srv Service
+	srv       Service
+	validate  *validator.Validate
+	transform *mold.Transformer
 }
 
-func NewHandler(srv Service) *Handler {
-	return &Handler{srv}
+func NewHandler(srv Service, validate *validator.Validate, transform *mold.Transformer) *Handler {
+	return &Handler{srv, validate, transform}
 }
 
+// TODO untested in handler tests
 func (h *Handler) PresignedUpload(w http.ResponseWriter, r *http.Request) {
 	userId, ok := auth.UserId(r.Context())
 	if !ok {

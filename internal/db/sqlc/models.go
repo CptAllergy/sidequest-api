@@ -34,7 +34,7 @@ type User struct {
 	ID          string             `json:"id"`
 	Username    string             `json:"username"`
 	DisplayName string             `json:"display_name"`
-	AvatarUrl   *string            `json:"avatar_url"`
+	AvatarKey   *string            `json:"avatar_key"`
 	Bio         *string            `json:"bio"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`

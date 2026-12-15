@@ -37,6 +37,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	// TODO update zitadel container versions to the latest one
 	authMiddleware, err := auth.NewZitadelMiddleware(ctx, cfg.Auth)
 	if err != nil {
 		slog.Error("Zitadel sdk could not initialize", "error", err)

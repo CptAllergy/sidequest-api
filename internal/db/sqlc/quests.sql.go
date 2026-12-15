@@ -365,7 +365,7 @@ func (q *Queries) ListQuestsByUserIdFirst(ctx context.Context, arg ListQuestsByU
 }
 
 const touchQuest = `-- name: TouchQuest :exec
-UPDATE quests SET updated_at = now() WHERE id = $1
+UPDATE quests SET updated_at = CURRENT_TIMESTAMP WHERE id = $1
 `
 
 func (q *Queries) TouchQuest(ctx context.Context, id pgtype.UUID) error {

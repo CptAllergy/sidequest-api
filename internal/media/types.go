@@ -1,5 +1,6 @@
 package media
 
+// TODO this field in not being validated
 type PresignedUploadRequest struct {
 	ContentType string `json:"contentType" validate:"required"`
 }
@@ -19,6 +20,7 @@ var AllowedMimeTypes = map[string]string{
 const GetImageUrlExpiration = 3600 // 1 hour
 
 const TmpPath = "tmp/"
+const UserPath = "users/"
 const QuestPath = "quests/"
 const EntryPath = "entries/"
 const MetadataUserId = "user-id"

@@ -148,3 +148,6 @@ func TestCreateUser(t *testing.T) {
 	//	t.Errorf("expected 200 got: %v", resp.StatusCode)
 	//}
 }
+
+// TODO add test to check getting users with and without avatars
+// TODO tests for fields full of whitespaces, maybe could be in the handler tests

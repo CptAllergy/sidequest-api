@@ -13,6 +13,7 @@ type CreateQuestRequest struct {
 	ImageKey    *string    `json:"imageKey" validate:"omitempty,max=255"`
 }
 
+// TODO add a rating to the quests, maybe the quest should be archived to give it a rating
 type QuestResponse struct {
 	Id          string     `json:"id"`
 	UserId      string     `json:"userId"`
@@ -55,11 +56,13 @@ const (
 	Movie   QuestType = "MOVIE"
 	Show    QuestType = "SHOW"
 	Project QuestType = "PROJECT"
+	Recipe  QuestType = "RECIPE"
+	Trip    QuestType = "TRIP"
 )
 
 func (q QuestType) IsValid() bool {
 	switch q {
-	case Book, Game, Movie, Show, Project:
+	case Book, Game, Movie, Show, Project, Recipe, Trip:
 		return true
 	}
 	return false

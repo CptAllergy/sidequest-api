@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/httplog/v3"
+	"github.com/go-playground/mold/v4"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -68,20 +69,22 @@ func (app *Application) Mount() (http.Handler, error) {
 		return nil, fmt.Errorf("setting up validator: %w\"", err)
 	}
 
+	transform := validation.SetupTransformer()
+
 	// Create Services
-	userService := users.NewService(app.Store)
 	mediaService := media.NewService(app.Storage)
+	userService := users.NewService(app.Store, mediaService)
 	questService := quests.NewService(app.Store, mediaService)
 
-	app.mountUsers(r, userService, validate)
-	app.mountMedia(r, mediaService)
-	app.mountQuests(r, questService, validate)
+	app.mountMedia(r, mediaService, validate, transform)
+	app.mountUsers(r, userService, validate, transform)
+	app.mountQuests(r, questService, validate, transform)
 
 	return r, nil
 }
 
-func (app *Application) mountQuests(r chi.Router, srv quests.Service, validate *validator.Validate) {
-	questHandler := quests.NewHandler(srv, validate)
+func (app *Application) mountQuests(r chi.Router, srv quests.Service, validate *validator.Validate, transform *mold.Transformer) {
+	questHandler := quests.NewHandler(srv, validate, transform)
 	r.Route("/api/v1/quests", func(r chi.Router) {
 		r.Use(app.AuthMiddleware)
 		r.Use(app.AccountMiddleware)
@@ -94,8 +97,8 @@ func (app *Application) mountQuests(r chi.Router, srv quests.Service, validate *
 	})
 }
 
-func (app *Application) mountUsers(r chi.Router, srv users.Service, validate *validator.Validate) {
-	userHandler := users.NewHandler(srv, validate)
+func (app *Application) mountUsers(r chi.Router, srv users.Service, validate *validator.Validate, transform *mold.Transformer) {
+	userHandler := users.NewHandler(srv, validate, transform)
 	r.Route("/api/v1/users", func(r chi.Router) {
 		r.Use(app.AuthMiddleware)
 		// Require authentication
@@ -106,12 +109,13 @@ func (app *Application) mountUsers(r chi.Router, srv users.Service, validate *va
 			// Require full account
 			r.Get("/{username}", userHandler.GetByUsername)
 			r.Delete("/me", userHandler.Delete)
+			r.Patch("/me", userHandler.Update)
 		})
 	})
 }
 
-func (app *Application) mountMedia(r chi.Router, srv media.Service) {
-	mediaHandler := media.NewHandler(srv)
+func (app *Application) mountMedia(r chi.Router, srv media.Service, validate *validator.Validate, transform *mold.Transformer) {
+	mediaHandler := media.NewHandler(srv, validate, transform)
 	r.Route("/api/v1/uploads", func(r chi.Router) {
 		r.Use(app.AuthMiddleware)
 		r.Use(app.AccountMiddleware)
