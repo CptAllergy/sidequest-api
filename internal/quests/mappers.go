@@ -1,10 +1,12 @@
 package quests
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 
 	db "github.com/cptallergy/sidequest-api/internal/db/sqlc"
+	"github.com/go-playground/mold/v4"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -85,28 +87,23 @@ func toEntryResponses(es []Entry) ([]EntryResponse, error) {
 	return results, nil
 }
 
-func (e *CreateEntryRequest) decodeEntryInput(v *validator.Validate) (EntryUserInput, error) {
+func (e *CreateEntryRequest) decodeEntryInput(ctx context.Context, v *validator.Validate, t *mold.Transformer) (EntryUserInput, error) {
 	var (
 		content EntryContentUserInput
 		err     error
 	)
 	switch e.Type {
 	case Text:
-		content, err = decodeContentInput[EntryTextContent](e.Content)
+		content, err = decodeContentInput[EntryTextContent](ctx, e.Content, v, t)
 	case Image:
-		content, err = decodeContentInput[EntryImageContent](e.Content)
+		content, err = decodeContentInput[EntryImageContent](ctx, e.Content, v, t)
 	case Link:
-		content, err = decodeContentInput[EntryLinkContent](e.Content)
+		content, err = decodeContentInput[EntryLinkContent](ctx, e.Content, v, t)
 	default:
 		return EntryUserInput{}, fmt.Errorf("unknown or unhandled entry type: %s", e.Type)
 	}
 	if err != nil {
 		return EntryUserInput{}, fmt.Errorf("error decoding entry content: %v", err)
-	}
-
-	err = v.Struct(content)
-	if err != nil {
-		return EntryUserInput{}, fmt.Errorf("invalid request content: %v", err)
 	}
 
 	return EntryUserInput{
@@ -171,11 +168,25 @@ func toEntryFromRow(e db.QuestEntry) (Entry, error) {
 	}, nil
 }
 
-func decodeContentInput[T EntryContentUserInput](raw json.RawMessage) (EntryContentUserInput, error) {
+func decodeContentInput[T EntryContentUserInput](
+	ctx context.Context,
+	raw json.RawMessage,
+	v *validator.Validate,
+	t *mold.Transformer,
+) (EntryContentUserInput, error) {
 	var c T
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return nil, err
 	}
+
+	if err := t.Struct(ctx, &c); err != nil {
+		return nil, fmt.Errorf("cannot transform(trim) content: %v", err)
+	}
+
+	if err := v.Struct(c); err != nil {
+		return nil, fmt.Errorf("invalid request content: %v", err)
+	}
+
 	return c, nil
 }
 

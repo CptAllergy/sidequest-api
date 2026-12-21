@@ -67,18 +67,24 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	var newUser CreateUserRequest
-	if ok = httpx.Read(w, r, &newUser); !ok {
+	var createUser CreateUserRequest
+	if ok = httpx.Read(w, r, &createUser); !ok {
 		return
 	}
 
-	err := h.validate.Struct(newUser)
+	err := h.transform.Struct(r.Context(), &createUser)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	createdUser, err := h.srv.Create(r.Context(), userId, newUser)
+	err = h.validate.Struct(createUser)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	createdUser, err := h.srv.Create(r.Context(), userId, createUser)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -103,7 +109,6 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	httpx.Write(w, http.StatusNoContent, nil)
 }
 
-// TODO test trimming in the integration tests
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	userId, ok := auth.UserId(r.Context())
 	if !ok {

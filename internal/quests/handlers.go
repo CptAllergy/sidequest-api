@@ -2,6 +2,7 @@ package quests
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -96,7 +97,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := h.validate.Struct(createQuestRequest)
+	err := h.transform.Struct(r.Context(), &createQuestRequest)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	err = h.validate.Struct(createQuestRequest)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid request body")
 		return
@@ -158,8 +165,9 @@ func (h *Handler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entryInput, err := createEntryRequest.decodeEntryInput(h.validate)
+	entryInput, err := createEntryRequest.decodeEntryInput(r.Context(), h.validate, h.transform)
 	if err != nil {
+		slog.Error("", "err", err)
 		httpx.Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

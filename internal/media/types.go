@@ -5,6 +5,7 @@ type PresignedUploadRequest struct {
 	ContentType string `json:"contentType" validate:"required"`
 }
 
+// TODO Maybe rename ImageKey to just Key so it's more generic
 type PresignedUploadResponse struct {
 	URL      string            `json:"url"`
 	ImageKey string            `json:"imageKey"`

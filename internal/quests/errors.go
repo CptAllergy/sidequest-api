@@ -28,6 +28,14 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusBadRequest, "invalid parameters")
 	case errors.Is(err, media.ErrInvalidImage):
 		httpx.Error(w, http.StatusBadRequest, "invalid image")
+	case errors.Is(err, media.ErrForbidden):
+		httpx.Error(w, http.StatusNotFound, "image not found")
+	case errors.Is(err, media.ErrNotFound):
+		httpx.Error(w, http.StatusNotFound, "image not found")
+	case errors.Is(err, media.ErrInvalidImage):
+		httpx.Error(w, http.StatusBadRequest, "invalid image")
+	case errors.Is(err, media.ErrUnsupportedMediaType):
+		httpx.Error(w, http.StatusBadRequest, "unsupported media type")
 	default:
 		httpx.InternalError(w, r, err)
 	}

@@ -35,8 +35,8 @@ type EntryContentResponse interface {
 }
 
 type EntryTextContent struct {
-	Title       string `json:"title" validate:"required,min=1,max=100"`
-	Description string `json:"description" validate:"required,max=2000"`
+	Title       string `json:"title" mod:"trim" validate:"required,min=1,max=100"`
+	Description string `json:"description" mod:"trim" validate:"required,max=2000"`
 }
 
 func (EntryTextContent) entryType() EntryType {
@@ -47,10 +47,10 @@ func (EntryTextContent) entryContentResponse() {}
 func (EntryTextContent) entryInput()           {}
 
 type EntryImageContent struct {
-	Title       string `json:"title" validate:"max=100"`
+	Title       string `json:"title" mod:"trim" validate:"max=100"`
 	ImageKey    string `json:"imageKey" validate:"required,max=255"`
 	ImageUrl    string `json:"-"`
-	Description string `json:"description" validate:"max=2000"`
+	Description string `json:"description" mod:"trim" validate:"max=2000"`
 }
 
 func (EntryImageContent) entryType() EntryType {
@@ -68,9 +68,9 @@ type EntryImageContentResponse struct {
 func (EntryImageContentResponse) entryContentResponse() {}
 
 type EntryLinkContent struct {
-	Title       string `json:"title" validate:"max=100"`
-	Url         string `json:"url" validate:"required,url,max=2048"`
-	Description string `json:"description" validate:"max=2000"`
+	Title       string `json:"title" mod:"trim" validate:"max=100"`
+	Url         string `json:"url" mod:"trim" validate:"required,url,max=2048"`
+	Description string `json:"description" mod:"trim" validate:"max=2000"`
 }
 
 func (EntryLinkContent) entryType() EntryType {

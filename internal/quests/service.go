@@ -156,9 +156,12 @@ func (s *srv) GetById(ctx context.Context, userId string, questId string) (Quest
 		return Quest{}, err
 	}
 
-	url, err := s.media.CreatePresignedGetUrl(ctx, *row.ImageKey)
-	if err != nil {
-		slog.Error("Failed to create presigned get URL for quest image", "questId", row.ID, "imageKey", *row.ImageKey, "error", err)
+	var url *string
+	if row.ImageKey != nil {
+		url, err = s.media.CreatePresignedGetUrl(ctx, *row.ImageKey)
+		if err != nil {
+			slog.Error("Failed to create presigned get URL for quest image", "questId", row.ID, "imageKey", *row.ImageKey, "error", err)
+		}
 	}
 
 	return toQuestFromRow(row, url)

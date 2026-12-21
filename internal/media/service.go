@@ -90,7 +90,7 @@ func (s *srv) PromoteTemporaryImage(ctx context.Context, userId string, imageKey
 
 	// Check if the image belongs to the user by checking metadata
 	if info.Metadata[MetadataUserId] != userId {
-		return nil, fmt.Errorf("%w: image key %q does not belong to user %q", ErrInvalidImage, imageKey, userId)
+		return nil, fmt.Errorf("%w: image key %q does not belong to user %q", ErrForbidden, imageKey, userId)
 	}
 
 	// Detect the content type of the actual image and validate it against allowed mime types

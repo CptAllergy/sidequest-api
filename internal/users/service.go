@@ -53,10 +53,14 @@ func (s *srv) GetByUsername(ctx context.Context, username string) (User, error) 
 		return User{}, err
 	}
 
-	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
-	if err != nil {
-		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	var url *string
+	if row.AvatarKey != nil {
+		url, err = s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+		if err != nil {
+			slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+		}
 	}
+
 	return toUserFromRow(row, url), nil
 }
 
@@ -69,10 +73,14 @@ func (s *srv) GetById(ctx context.Context, id string) (User, error) {
 		return User{}, err
 	}
 
-	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
-	if err != nil {
-		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	var url *string
+	if row.AvatarKey == nil {
+		url, err = s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+		if err != nil {
+			slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+		}
 	}
+
 	return toUserFromRow(row, url), nil
 }
 
@@ -138,9 +146,13 @@ func (s *srv) Update(ctx context.Context, userId string, user UpdateUserRequest)
 		go s.media.DeleteTemporaryImage(ctx, *user.AvatarKey)
 	}
 
-	url, err := s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
-	if err != nil {
-		slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+	var url *string
+	if row.AvatarKey != nil {
+		url, err = s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
+		if err != nil {
+			slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
+		}
 	}
+
 	return toUserFromRow(row, url), nil
 }
