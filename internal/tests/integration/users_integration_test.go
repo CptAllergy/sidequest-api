@@ -232,32 +232,21 @@ func uploadTestImage(t *testing.T, srv *httptest.Server, id string) string {
 	presignedUploadRequest := media.PresignedUploadRequest{
 		ContentType: "image/png",
 	}
-	body, err := json.Marshal(presignedUploadRequest)
-	require.NoError(t, err)
 
-	reqPresign, err := http.NewRequestWithContext(t.Context(),
+	status, body := doRequestAs(t, srv,
+		id,
 		http.MethodPost,
-		srv.URL+"/api/v1/uploads/presign",
-		bytes.NewReader(body))
-	require.NoError(t, err)
+		"/api/v1/uploads/presign",
+		presignedUploadRequest)
 
-	// TODO use the doRequestAs instead
-	if id != "" {
-		reqPresign.Header.Set(testUserHeader, "")
-	}
-
-	resPresign, err := srv.Client().Do(reqPresign)
-	require.NoError(t, err)
-	defer func() { _ = resPresign.Body.Close() }()
-
-	require.Equal(t, http.StatusOK, resPresign.StatusCode)
+	require.Equal(t, http.StatusOK, status)
 
 	var presign struct {
 		URL      string            `json:"url"`
 		Headers  map[string]string `json:"headers"`
 		ImageKey string            `json:"ImageKey"`
 	}
-	require.NoError(t, json.NewDecoder(resPresign.Body).Decode(&presign))
+	require.NoError(t, json.Unmarshal(body, &presign))
 
 	// Upload image
 	reqUpload, err := http.NewRequestWithContext(t.Context(),
@@ -272,8 +261,8 @@ func uploadTestImage(t *testing.T, srv *httptest.Server, id string) string {
 
 	resUpload, err := srv.Client().Do(reqUpload)
 	require.NoError(t, err)
-	//body, _ := io.ReadAll(resUpload.Body)
 	_ = resUpload.Body.Close()
+
 	require.Equal(t, http.StatusOK, resUpload.StatusCode)
 	return presign.ImageKey
 }
@@ -285,49 +274,43 @@ func TestCreateUser(t *testing.T) {
 		createUserRequest := users.CreateUserRequest{
 			Username: "testuser",
 		}
-		body, err := json.Marshal(createUserRequest)
-		require.NoError(t, err)
 
-		resp, err := srv.Client().Post(
-			srv.URL+fmt.Sprintf("/api/v1/users"),
-			"application/json",
-			bytes.NewReader(body),
-		)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+		status, body := doRequest(t, srv,
+			http.MethodPost,
+			"/api/v1/users",
+			createUserRequest)
 
-		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, http.StatusOK, status)
 
-		var createdUser users.UserResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&createdUser))
+		var receivedUser users.UserResponse
+		require.NoError(t, json.Unmarshal(body, &receivedUser))
 
-		require.Equal(t, createUserRequest.Username, createdUser.Username)
+		require.Equal(t, createUserRequest.Username, receivedUser.Username)
+		require.NotNil(t, receivedUser.CreatedAt)
+		require.NotNil(t, receivedUser.UpdatedAt)
+		require.NotNil(t, receivedUser.DisplayName)
+		require.NotNil(t, receivedUser.ID)
 	})
 	t.Run("create a new user with a taken username", func(t *testing.T) {
 		srv, store := newTestServer(t, auth.Identity{Id: "id"})
 
-		createUserRequest := users.CreateUserRequest{
-			Username: "testuser",
-		}
-		body, err := json.Marshal(createUserRequest)
-		require.NoError(t, err)
-
-		_, err = store.CreateUser(t.Context(), db.CreateUserParams{
+		_, err := store.CreateUser(t.Context(), db.CreateUserParams{
 			ID:          "id",
 			Username:    "testuser",
 			DisplayName: "test",
 		})
 		require.NoError(t, err)
 
-		resp, err := srv.Client().Post(
-			srv.URL+fmt.Sprintf("/api/v1/users"),
-			"application/json",
-			bytes.NewReader(body),
-		)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+		createUserRequest := users.CreateUserRequest{
+			Username: "testuser",
+		}
 
-		require.Equal(t, http.StatusConflict, resp.StatusCode)
+		status, _ := doRequest(t, srv,
+			http.MethodPost,
+			"/api/v1/users",
+			createUserRequest)
+
+		require.Equal(t, http.StatusConflict, status)
 	})
 	t.Run("create a new user with padded whitespace gets trimmed", func(t *testing.T) {
 		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
@@ -335,21 +318,16 @@ func TestCreateUser(t *testing.T) {
 		createUserRequest := users.CreateUserRequest{
 			Username: "  testname  ",
 		}
-		body, err := json.Marshal(createUserRequest)
-		require.NoError(t, err)
 
-		resp, err := srv.Client().Post(
-			srv.URL+fmt.Sprintf("/api/v1/users"),
-			"application/json",
-			bytes.NewReader(body),
-		)
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+		status, body := doRequest(t, srv,
+			http.MethodPost,
+			"/api/v1/users",
+			createUserRequest)
 
-		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, http.StatusOK, status)
 
 		var receivedUser users.UserResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&receivedUser))
+		require.NoError(t, json.Unmarshal(body, &receivedUser))
 
 		require.Equal(t, strings.Trim(createUserRequest.Username, " "), receivedUser.Username)
 	})
@@ -366,14 +344,15 @@ func TestGetUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		resp, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", user.Username))
-		require.NoError(t, err)
-		defer func() { _ = resp.Body.Close() }()
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", user.Username),
+			nil)
 
-		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, http.StatusOK, status)
 
 		var receivedUser users.UserResponse
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&receivedUser))
+		require.NoError(t, json.Unmarshal(body, &receivedUser))
 
 		require.Equal(t, user.Username, receivedUser.Username)
 		require.Equal(t, user.DisplayName, receivedUser.DisplayName)
@@ -392,24 +371,20 @@ func TestDeleteUser(t *testing.T) {
 		_, err := store.CreateUser(t.Context(), savedUser)
 		require.NoError(t, err)
 
-		req, err := http.NewRequestWithContext(t.Context(),
+		deleteStatus, _ := doRequest(t, srv,
 			http.MethodDelete,
-			srv.URL+fmt.Sprintf("/api/v1/users/me"),
+			"/api/v1/users/me",
 			nil)
-		require.NoError(t, err)
 
-		respDelete, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = respDelete.Body.Close() }()
-
-		require.Equal(t, http.StatusNoContent, respDelete.StatusCode)
+		require.Equal(t, http.StatusNoContent, deleteStatus)
 
 		// Check that the user is actually deleted
-		resGet, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", savedUser.Username))
-		require.NoError(t, err)
-		defer func() { _ = resGet.Body.Close() }()
+		getStatus, _ := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
+			nil)
 
-		require.Equal(t, http.StatusNotFound, resGet.StatusCode)
+		require.Equal(t, http.StatusNotFound, getStatus)
 	})
 }
 
@@ -425,41 +400,35 @@ func TestUpdateUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		// Send the update request
 		updateUserRequest := users.UpdateUserRequest{
 			Username:    new("newusername"),
 			DisplayName: new("New Display Name"),
 		}
-		body, err := json.Marshal(updateUserRequest)
-		require.NoError(t, err)
 
-		// Send the update request
-		req, err := http.NewRequestWithContext(t.Context(),
+		updateStatus, updateBody := doRequest(t, srv,
 			http.MethodPatch,
-			srv.URL+fmt.Sprintf("/api/v1/users/me"),
-			bytes.NewReader(body))
-		require.NoError(t, err)
-
-		respUpdate, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = respUpdate.Body.Close() }()
+			"/api/v1/users/me",
+			updateUserRequest)
 
 		// Check the response
-		require.Equal(t, http.StatusOK, respUpdate.StatusCode)
+		require.Equal(t, http.StatusOK, updateStatus)
 		var response users.UserResponse
-		require.NoError(t, json.NewDecoder(respUpdate.Body).Decode(&response))
+		require.NoError(t, json.Unmarshal(updateBody, &response))
 
 		require.Equal(t, *updateUserRequest.Username, response.Username)
 		require.Equal(t, *updateUserRequest.DisplayName, response.DisplayName)
 
 		// Check that the user is actually updated
-		resGet, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username))
-		require.NoError(t, err)
-		defer func() { _ = resGet.Body.Close() }()
+		getStatus, getBody := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username),
+			nil)
 
-		require.Equal(t, http.StatusOK, resGet.StatusCode)
+		require.Equal(t, http.StatusOK, getStatus)
 
 		var getResponse users.UserResponse
-		require.NoError(t, json.NewDecoder(resGet.Body).Decode(&getResponse))
+		require.NoError(t, json.Unmarshal(getBody, &getResponse))
 
 		require.Equal(t, *updateUserRequest.Username, getResponse.Username)
 		require.Equal(t, *updateUserRequest.DisplayName, getResponse.DisplayName)
@@ -475,40 +444,34 @@ func TestUpdateUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		// Send the update request
 		updateUserRequest := users.UpdateUserRequest{
 			Bio: new("New bio"),
 		}
-		body, err := json.Marshal(updateUserRequest)
-		require.NoError(t, err)
 
-		// Send the update request
-		req, err := http.NewRequestWithContext(t.Context(),
+		updateStatus, updateBody := doRequest(t, srv,
 			http.MethodPatch,
-			srv.URL+fmt.Sprintf("/api/v1/users/me"),
-			bytes.NewReader(body))
-		require.NoError(t, err)
-
-		respUpdate, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = respUpdate.Body.Close() }()
+			"/api/v1/users/me",
+			updateUserRequest)
 
 		// Check the response
-		require.Equal(t, http.StatusOK, respUpdate.StatusCode)
+		require.Equal(t, http.StatusOK, updateStatus)
 		var response users.UserResponse
-		require.NoError(t, json.NewDecoder(respUpdate.Body).Decode(&response))
+		require.NoError(t, json.Unmarshal(updateBody, &response))
 
 		require.Equal(t, *updateUserRequest.Bio, *response.Bio)
 		require.Equal(t, savedUser.Username, response.Username)
 
 		// Check that the user is actually updated
-		resGet, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", savedUser.Username))
-		require.NoError(t, err)
-		defer func() { _ = resGet.Body.Close() }()
+		getStatus, getBody := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
+			nil)
 
-		require.Equal(t, http.StatusOK, resGet.StatusCode)
+		require.Equal(t, http.StatusOK, getStatus)
 
 		var getResponse users.UserResponse
-		require.NoError(t, json.NewDecoder(resGet.Body).Decode(&getResponse))
+		require.NoError(t, json.Unmarshal(getBody, &getResponse))
 
 		require.Equal(t, *updateUserRequest.Bio, *getResponse.Bio)
 		require.Equal(t, savedUser.Username, getResponse.Username)
@@ -524,41 +487,35 @@ func TestUpdateUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		// Send the update request
 		updateUserRequest := users.UpdateUserRequest{
 			Username:    new("newusername"),
 			DisplayName: new("New Display Name"),
 		}
-		body, err := json.Marshal(updateUserRequest)
-		require.NoError(t, err)
 
-		// Send the update request
-		req, err := http.NewRequestWithContext(t.Context(),
+		updateStatus, updateBody := doRequest(t, srv,
 			http.MethodPatch,
-			srv.URL+fmt.Sprintf("/api/v1/users/me"),
-			bytes.NewReader(body))
-		require.NoError(t, err)
-
-		respUpdate, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = respUpdate.Body.Close() }()
+			"/api/v1/users/me",
+			updateUserRequest)
 
 		// Check the response
-		require.Equal(t, http.StatusOK, respUpdate.StatusCode)
+		require.Equal(t, http.StatusOK, updateStatus)
 		var response users.UserResponse
-		require.NoError(t, json.NewDecoder(respUpdate.Body).Decode(&response))
+		require.NoError(t, json.Unmarshal(updateBody, &response))
 
 		require.Equal(t, *updateUserRequest.Username, response.Username)
 		require.Equal(t, *updateUserRequest.DisplayName, response.DisplayName)
 
 		// Check that the user is actually updated
-		resGet, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username))
-		require.NoError(t, err)
-		defer func() { _ = resGet.Body.Close() }()
+		getStatus, getBody := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username),
+			nil)
 
-		require.Equal(t, http.StatusOK, resGet.StatusCode)
+		require.Equal(t, http.StatusOK, getStatus)
 
 		var getResponse users.UserResponse
-		require.NoError(t, json.NewDecoder(resGet.Body).Decode(&getResponse))
+		require.NoError(t, json.Unmarshal(getBody, &getResponse))
 
 		require.Equal(t, *updateUserRequest.Username, getResponse.Username)
 		require.Equal(t, *updateUserRequest.DisplayName, getResponse.DisplayName)
@@ -577,41 +534,35 @@ func TestUpdateUser(t *testing.T) {
 		// Upload an image
 		tmpKey := uploadTestImage(t, srv, "")
 
+		// Send the update request
 		updateUserRequest := users.UpdateUserRequest{
 			AvatarKey: &tmpKey,
 		}
-		body, err := json.Marshal(updateUserRequest)
-		require.NoError(t, err)
 
-		// Send the update request
-		req, err := http.NewRequestWithContext(t.Context(),
+		updateStatus, updateBody := doRequest(t, srv,
 			http.MethodPatch,
-			srv.URL+fmt.Sprintf("/api/v1/users/me"),
-			bytes.NewReader(body))
-		require.NoError(t, err)
-
-		respUpdate, err := srv.Client().Do(req)
-		require.NoError(t, err)
-		defer func() { _ = respUpdate.Body.Close() }()
+			"/api/v1/users/me",
+			updateUserRequest)
 
 		// Check the response
-		require.Equal(t, http.StatusOK, respUpdate.StatusCode)
+		require.Equal(t, http.StatusOK, updateStatus)
 		var response users.UserResponse
-		require.NoError(t, json.NewDecoder(respUpdate.Body).Decode(&response))
+		require.NoError(t, json.Unmarshal(updateBody, &response))
 
 		require.Equal(t, savedUser.Username, response.Username)
 		require.NotNil(t, response.AvatarUrl)
 		require.NotEqual(t, *updateUserRequest.AvatarKey, *response.AvatarUrl)
 
 		// Check that the user is actually updated
-		resGet, err := srv.Client().Get(srv.URL + fmt.Sprintf("/api/v1/users/%s", savedUser.Username))
-		require.NoError(t, err)
-		defer func() { _ = resGet.Body.Close() }()
+		getStatus, getBody := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
+			nil)
 
-		require.Equal(t, http.StatusOK, resGet.StatusCode)
+		require.Equal(t, http.StatusOK, getStatus)
 
 		var getResponse users.UserResponse
-		require.NoError(t, json.NewDecoder(resGet.Body).Decode(&getResponse))
+		require.NoError(t, json.Unmarshal(getBody, &getResponse))
 
 		require.Equal(t, savedUser.Username, getResponse.Username)
 		require.NotNil(t, getResponse.AvatarUrl)
@@ -648,5 +599,3 @@ func TestUpdateUser(t *testing.T) {
 		require.Nil(t, bob.AvatarKey)
 	})
 }
-
-// TODO add more complete tests
