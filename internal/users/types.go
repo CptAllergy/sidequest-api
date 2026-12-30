@@ -9,7 +9,7 @@ type CreateUserRequest struct {
 }
 
 type UserResponse struct {
-	ID          string    `json:"id"`
+	Id          string    `json:"id"`
 	Username    string    `json:"username"`
 	DisplayName string    `json:"displayName"`
 	AvatarUrl   *string   `json:"avatarUrl"`

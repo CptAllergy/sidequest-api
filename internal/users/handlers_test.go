@@ -152,7 +152,7 @@ func TestHandler_GetByUsername_Ok(t *testing.T) {
 	var userRes UserResponse
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &userRes))
 	assert.Equal(t, "test_name", userRes.Username)
-	assert.NotEmpty(t, userRes.ID)
+	assert.NotEmpty(t, userRes.Id)
 }
 
 func TestHandler_GetByUsername_NotFound(t *testing.T) {
@@ -199,7 +199,7 @@ func TestHandler_GetMe_Ok(t *testing.T) {
 	var userRes UserResponse
 	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &userRes))
 	assert.Equal(t, "test_name", userRes.Username)
-	assert.NotEmpty(t, userRes.ID)
+	assert.NotEmpty(t, userRes.Id)
 }
 
 func TestHandler_GetMe_NotFound(t *testing.T) {

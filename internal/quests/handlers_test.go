@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TODO may need to close all body responses
 func TestHandler_Create_Ok(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct {
@@ -265,6 +266,124 @@ func TestHandler_GetById_InternalError(t *testing.T) {
 
 	res := getByIdRequest(t, h, "quest-id", true)
 
+	assert.Equal(t, http.StatusInternalServerError, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_ListMine_Ok(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		page pagination.Page[Quest]
+	}{
+		"1 item": {
+			page: pagination.Page[Quest]{
+				Items: []Quest{
+					mockQuest(),
+				},
+				HasMore: false,
+			},
+		},
+		"1 item with more": {
+			page: pagination.Page[Quest]{
+				Items: []Quest{
+					mockQuest(),
+				},
+				HasMore: true,
+			},
+		},
+		"empty items": {
+			page: pagination.Page[Quest]{
+				Items:   []Quest{},
+				HasMore: false,
+			},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, service := setupHandler(t)
+			service.On("ListByUserId", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+				Return(tt.page, nil).
+				Once()
+
+			res := listMineRequest(t, h, "", "", true)
+
+			assert.Equal(t, http.StatusOK, res.Code)
+			service.AssertExpectations(t)
+
+			var pageRes pagination.PageResponse[QuestResponse]
+			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &pageRes))
+
+			if tt.page.HasMore {
+				assert.NotNil(t, pageRes.NextCursor)
+			} else {
+				assert.Nil(t, pageRes.NextCursor)
+			}
+			assert.Equal(t, len(tt.page.Items), len(pageRes.Items))
+		})
+	}
+}
+
+func TestHandler_ListMine_BadRequest(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		limit  string
+		cursor string
+	}{
+		"negative limit": {
+			limit:  "?limit=-1",
+			cursor: "",
+		},
+		"zero limit": {
+			limit:  "?limit=0",
+			cursor: "",
+		},
+		"invalid limit": {
+			limit:  "?limit=notANumber",
+			cursor: "",
+		},
+		"invalid cursor": {
+			limit:  "",
+			cursor: "?cursor=invalid",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, service := setupHandler(t)
+			res := listMineRequest(t, h, tt.limit, tt.cursor, true)
+
+			assert.Equal(t, http.StatusBadRequest, res.Code)
+			service.AssertNotCalled(t, "ListByUserId")
+		})
+	}
+}
+
+func TestHandler_ListMine_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	res := listMineRequest(t, h, "", "", false)
+
+	assert.Equal(t, http.StatusUnauthorized, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_ListMine_InternalError(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("ListByUserId", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(pagination.Page[Quest]{}, errors.New("some error")).
+		Once()
+
+	res := listMineRequest(t, h, "", "", true)
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
 }
@@ -662,7 +781,198 @@ func TestHandler_CreateEntry_InternalError(t *testing.T) {
 	service.AssertExpectations(t)
 }
 
-// TODO add tests for list quests and list quest entries, test the pagination and all that
+func TestHandler_ListQuestEntries_Ok(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		page     pagination.Page[Entry]
+		response pagination.PageResponse[EntryResponse]
+	}{
+		"1 item": {
+			page: pagination.Page[Entry]{
+				Items: []Entry{
+					{
+						Id:      "quest-id",
+						QuestId: "quest-id",
+						UserId:  "user-id",
+						Type:    Text,
+						Content: EntryTextContent{
+							Title: "test title",
+						},
+						CreatedAt: time.Now().UTC(),
+						UpdatedAt: time.Now().UTC(),
+					},
+				},
+				HasMore: false,
+			},
+			response: pagination.PageResponse[EntryResponse]{
+				Items: []EntryResponse{
+					{
+						Id:      "quest-id",
+						QuestId: "quest-id",
+						UserId:  "user-id",
+						Type:    Text,
+						Content: EntryTextContent{
+							Title: "test title",
+						},
+						CreatedAt: time.Now().UTC(),
+						UpdatedAt: time.Now().UTC(),
+					},
+				},
+			},
+		},
+		"1 item with more": {
+			page: pagination.Page[Entry]{
+				Items: []Entry{
+					{
+						Id:      "quest-id",
+						QuestId: "quest-id",
+						UserId:  "user-id",
+						Type:    Text,
+						Content: EntryTextContent{
+							Title: "test title",
+						},
+						CreatedAt: time.Now().UTC(),
+						UpdatedAt: time.Now().UTC(),
+					},
+				},
+				HasMore: true,
+			},
+			response: pagination.PageResponse[EntryResponse]{
+				Items: []EntryResponse{
+					{
+						Id:      "quest-id",
+						QuestId: "quest-id",
+						UserId:  "user-id",
+						Type:    Text,
+						Content: EntryTextContent{
+							Title: "test title",
+						},
+						CreatedAt: time.Now().UTC(),
+						UpdatedAt: time.Now().UTC(),
+					},
+				},
+			},
+		},
+		"empty items": {
+			page: pagination.Page[Entry]{
+				Items:   []Entry{},
+				HasMore: false,
+			},
+			response: pagination.PageResponse[EntryResponse]{
+				Items: []EntryResponse{},
+			},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, service := setupHandler(t)
+			service.On("ListEntries", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+				Return(tt.page, nil).
+				Once()
+
+			res := listQuestEntriesRequest(t, h, "quest-id", "", "", true)
+
+			assert.Equal(t, http.StatusOK, res.Code)
+			service.AssertExpectations(t)
+
+			// Parse response with json content to compare with expected returned value, avoids complex decoding
+			var pageResponse struct {
+				Items []struct {
+					Id      string          `json:"id"`
+					QuestId string          `json:"questId"`
+					UserId  string          `json:"userId"`
+					Type    EntryType       `json:"type"`
+					Content json.RawMessage `json:"content"`
+				}
+				NextCursor *string
+			}
+			require.NoError(t, json.Unmarshal(res.Body.Bytes(), &pageResponse))
+
+			// Check cursor
+			if tt.page.HasMore {
+				assert.NotNil(t, pageResponse.NextCursor)
+			} else {
+				assert.Nil(t, pageResponse.NextCursor)
+			}
+
+			assert.Equal(t, len(tt.response.Items), len(pageResponse.Items))
+
+			for idx := range pageResponse.Items {
+				// Compare the content cleanly using JSON equality
+				expectedContent, err := json.Marshal(tt.response.Items[idx].Content)
+				require.NoError(t, err)
+				receivedContent := pageResponse.Items[idx].Content
+
+				assert.JSONEq(t, string(expectedContent), string(receivedContent))
+			}
+		})
+	}
+}
+
+func TestHandler_ListQuestEntries_BadRequest(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		limit  string
+		cursor string
+	}{
+		"negative limit": {
+			limit:  "?limit=-1",
+			cursor: "",
+		},
+		"zero limit": {
+			limit:  "?limit=0",
+			cursor: "",
+		},
+		"invalid limit": {
+			limit:  "?limit=notANumber",
+			cursor: "",
+		},
+		"invalid cursor": {
+			limit:  "",
+			cursor: "?cursor=invalid",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			h, service := setupHandler(t)
+			res := listQuestEntriesRequest(t, h, "quest-id", tt.limit, tt.cursor, true)
+
+			assert.Equal(t, http.StatusBadRequest, res.Code)
+			service.AssertNotCalled(t, "ListEntries")
+		})
+	}
+}
+
+func TestHandler_ListQuestEntries_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	res := listQuestEntriesRequest(t, h, "quest-id", "", "", false)
+
+	assert.Equal(t, http.StatusUnauthorized, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_ListQuestEntries_InternalError(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("ListEntries", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(pagination.Page[Entry]{}, errors.New("some error")).
+		Once()
+
+	res := listQuestEntriesRequest(t, h, "quest-id", "", "", true)
+	assert.Equal(t, http.StatusInternalServerError, res.Code)
+	service.AssertExpectations(t)
+}
 
 func createQuestRequest(t *testing.T, h *Handler, quest CreateQuestRequest, hasIdentity bool) *httptest.ResponseRecorder {
 	t.Helper()
@@ -697,6 +1007,20 @@ func getByIdRequest(t *testing.T, h *Handler, questId string, hasIdentity bool) 
 
 	res := httptest.NewRecorder()
 	h.GetById(res, req)
+	return res
+}
+
+func listMineRequest(t *testing.T, h *Handler, limit string, cursor string, hasIdentity bool) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, "/quests"+limit+cursor, nil)
+	if hasIdentity {
+		ctx := auth.SetIdentityToContext(req.Context(), auth.Identity{Id: "user-id"})
+		req = req.WithContext(ctx)
+	}
+
+	res := httptest.NewRecorder()
+	h.ListMine(res, req)
 	return res
 }
 
@@ -739,6 +1063,26 @@ func createEntryRequest(t *testing.T, h *Handler, questId string, entry CreateEn
 	res := httptest.NewRecorder()
 
 	h.CreateEntry(res, req)
+	return res
+}
+
+func listQuestEntriesRequest(t *testing.T, h *Handler, questId string, limit string, cursor string, hasIdentity bool) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, "/quests/"+questId+"/entries"+limit+cursor, nil)
+	ctx := req.Context()
+	if hasIdentity {
+		ctx = auth.SetIdentityToContext(ctx, auth.Identity{Id: "user-id"})
+	}
+
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("id", questId)
+	ctx = context.WithValue(ctx, chi.RouteCtxKey, routeCtx)
+
+	req = req.WithContext(ctx)
+	res := httptest.NewRecorder()
+
+	h.ListQuestEntries(res, req)
 	return res
 }
 

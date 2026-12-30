@@ -19,10 +19,11 @@ INSERT INTO users (id, username, display_name)
 VALUES ($1, $2, $3)
 RETURNING *;
 
--- name: DeleteUser :exec
+-- name: DeleteUser :one
 DELETE
 FROM users
-WHERE id = $1;
+WHERE id = $1
+RETURNING *;
 
 -- name: UpdateUser :one
 UPDATE users

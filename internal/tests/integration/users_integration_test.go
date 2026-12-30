@@ -1,271 +1,18 @@
 package integration
 
 import (
-	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"image"
-	"image/png"
-	"io"
-	"log"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/cptallergy/sidequest-api/internal/api"
 	db "github.com/cptallergy/sidequest-api/internal/db/sqlc"
 	"github.com/cptallergy/sidequest-api/internal/lib/auth"
-	"github.com/cptallergy/sidequest-api/internal/lib/config"
-	"github.com/cptallergy/sidequest-api/internal/lib/storage"
-	"github.com/cptallergy/sidequest-api/internal/media"
 	"github.com/cptallergy/sidequest-api/internal/users"
-	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/modules/garage"
-	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
-
-// TODO spread out the helper functions in this file into a general test helper and then have specific components in each file
-
-const testUserHeader = "X-Test-User-Id"
-
-var (
-	pgCtr      *postgres.PostgresContainer
-	dbURL      string
-	objStorage storage.Storage
-)
-
-func TestMain(m *testing.M) {
-	code, err := run(m)
-	if err != nil {
-		log.Println(err)
-		os.Exit(1)
-	}
-	os.Exit(code)
-}
-
-func run(m *testing.M) (int, error) {
-	ctx := context.Background()
-
-	var err error
-	pgCtr, err = postgres.Run(ctx, "postgres:18",
-		postgres.WithDatabase("tests"),
-		postgres.WithUsername("user"),
-		postgres.WithPassword("password"),
-		postgres.BasicWaitStrategies(),
-		postgres.WithSQLDriver("pgx"),
-	)
-	defer terminate(pgCtr)
-	if err != nil {
-		return 1, err
-	}
-
-	dbURL, err = pgCtr.ConnectionString(ctx)
-	if err != nil {
-		return 1, err
-	}
-
-	if err = migrate(dbURL); err != nil {
-		return 1, err
-	}
-
-	// Create snapshot to restore to
-	if err := pgCtr.Snapshot(ctx); err != nil {
-		return 1, err
-	}
-
-	garageCtr, err := garage.Run(ctx, "dxflrs/garage:v2.4.1")
-	defer terminate(garageCtr)
-	if err != nil {
-		return 1, err
-	}
-
-	endpoint, err := garageCtr.ConnectionString(ctx)
-	if err != nil {
-		return 1, err
-	}
-
-	objStorage, err = storage.NewStorage(ctx, config.Storage{
-		S3Api:         endpoint,
-		S3ExternalApi: endpoint,
-		S3AccessKey:   garageCtr.AccessKey(),
-		S3SecretKey:   garageCtr.SecretKey(),
-		S3Bucket:      garageCtr.Bucket(),
-	})
-	if err != nil {
-		return 1, err
-	}
-
-	return m.Run(), nil
-}
-
-func terminate(c testcontainers.Container) {
-	if err := testcontainers.TerminateContainer(c); err != nil {
-		log.Printf("terminate container: %v\n", err)
-	}
-}
-
-func migrate(url string) (err error) {
-	conn, err := sql.Open("pgx", url)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, conn.Close()) }()
-
-	return goose.Up(conn, "../../db/migrations")
-}
-
-func newTestServer(t *testing.T, identity auth.Identity) (*httptest.Server, db.Store) {
-	t.Helper()
-
-	// Registered first so it runs last (after server and pool are closed)
-	t.Cleanup(func() {
-		// Reset to snapshot state
-		restoreErr := pgCtr.Restore(context.Background())
-		require.NoError(t, restoreErr)
-		// TODO consider cleaning up storage here as well, may be heavy //require.NoError(t, objStorage.DeleteObjectsWithPrefix(ctx, ""))
-	})
-
-	pool, err := pgxpool.New(context.Background(), dbURL)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-
-	store := db.NewStore(pool)
-	app := &api.Application{
-		Config: config.Config{
-			Server: config.Server{
-				// 15min timeout to debug issues
-				MiddlewareTimeout: 15 * time.Minute,
-			},
-		},
-		Store:             store,
-		Storage:           objStorage,
-		AuthMiddleware:    identityMiddleware(identity),
-		AccountMiddleware: dummyMiddleware,
-	}
-
-	mux, err := app.Mount()
-	require.NoError(t, err)
-
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	return srv, store
-}
-
-func dummyMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Just pass through to the next handler
-		next.ServeHTTP(w, r)
-	})
-}
-
-func identityMiddleware(identity auth.Identity) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := identity
-			if override := r.Header.Get(testUserHeader); override != "" {
-				id.Id = override
-			}
-			ctx := auth.SetIdentityToContext(r.Context(), id)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
-}
-
-func doRequest(t *testing.T, srv *httptest.Server, method string, path string, body any) (int, []byte) {
-	t.Helper()
-	return doRequestAs(t, srv, "", method, path, body)
-}
-
-func doRequestAs(t *testing.T, srv *httptest.Server, userId string, method string, path string, body any) (int, []byte) {
-	t.Helper()
-
-	var reqBody io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		require.NoError(t, err)
-		reqBody = bytes.NewReader(b)
-	}
-
-	req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, reqBody)
-	require.NoError(t, err)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if userId != "" {
-		req.Header.Set(testUserHeader, userId)
-	}
-
-	resp, err := srv.Client().Do(req)
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-
-	return resp.StatusCode, raw
-}
-
-func testPNG(t *testing.T) []byte {
-	t.Helper()
-
-	var buf bytes.Buffer
-	require.NoError(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 1, 1))))
-
-	return buf.Bytes()
-}
-
-func uploadTestImage(t *testing.T, srv *httptest.Server, id string) string {
-	t.Helper()
-
-	// Request a presigned upload url
-	presignedUploadRequest := media.PresignedUploadRequest{
-		ContentType: "image/png",
-	}
-
-	status, body := doRequestAs(t, srv,
-		id,
-		http.MethodPost,
-		"/api/v1/uploads/presign",
-		presignedUploadRequest)
-
-	require.Equal(t, http.StatusOK, status)
-
-	var presign struct {
-		URL      string            `json:"url"`
-		Headers  map[string]string `json:"headers"`
-		ImageKey string            `json:"ImageKey"`
-	}
-	require.NoError(t, json.Unmarshal(body, &presign))
-
-	// Upload image
-	reqUpload, err := http.NewRequestWithContext(t.Context(),
-		http.MethodPut,
-		presign.URL,
-		bytes.NewReader(testPNG(t)))
-	require.NoError(t, err)
-
-	for k, v := range presign.Headers {
-		reqUpload.Header.Set(k, v)
-	}
-
-	resUpload, err := srv.Client().Do(reqUpload)
-	require.NoError(t, err)
-	_ = resUpload.Body.Close()
-
-	require.Equal(t, http.StatusOK, resUpload.StatusCode)
-	return presign.ImageKey
-}
 
 func TestCreateUser(t *testing.T) {
 	t.Run("create a new user", func(t *testing.T) {
@@ -286,10 +33,10 @@ func TestCreateUser(t *testing.T) {
 		require.NoError(t, json.Unmarshal(body, &receivedUser))
 
 		require.Equal(t, createUserRequest.Username, receivedUser.Username)
-		require.NotNil(t, receivedUser.CreatedAt)
-		require.NotNil(t, receivedUser.UpdatedAt)
-		require.NotNil(t, receivedUser.DisplayName)
-		require.NotNil(t, receivedUser.ID)
+		require.NotZero(t, receivedUser.CreatedAt)
+		require.NotZero(t, receivedUser.UpdatedAt)
+		require.NotEmpty(t, receivedUser.DisplayName)
+		require.NotEmpty(t, receivedUser.Id)
 	})
 	t.Run("create a new user with a taken username", func(t *testing.T) {
 		srv, store := newTestServer(t, auth.Identity{Id: "id"})
@@ -329,7 +76,7 @@ func TestCreateUser(t *testing.T) {
 		var receivedUser users.UserResponse
 		require.NoError(t, json.Unmarshal(body, &receivedUser))
 
-		require.Equal(t, strings.Trim(createUserRequest.Username, " "), receivedUser.Username)
+		require.Equal(t, "testname", receivedUser.Username)
 	})
 }
 
@@ -344,15 +91,7 @@ func TestGetUser(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		status, body := doRequest(t, srv,
-			http.MethodGet,
-			fmt.Sprintf("/api/v1/users/%s", user.Username),
-			nil)
-
-		require.Equal(t, http.StatusOK, status)
-
-		var receivedUser users.UserResponse
-		require.NoError(t, json.Unmarshal(body, &receivedUser))
+		receivedUser := getUser(t, srv, user.Username)
 
 		require.Equal(t, user.Username, receivedUser.Username)
 		require.Equal(t, user.DisplayName, receivedUser.DisplayName)
@@ -385,6 +124,52 @@ func TestDeleteUser(t *testing.T) {
 			nil)
 
 		require.Equal(t, http.StatusNotFound, getStatus)
+	})
+	t.Run("delete an existing user with an image, also deletes the image", func(t *testing.T) {
+		srv, store := newTestServer(t, auth.Identity{Id: "todelete"})
+
+		savedUser := db.CreateUserParams{
+			ID:          "todelete",
+			Username:    "testuser",
+			DisplayName: "test",
+		}
+		_, err := store.CreateUser(t.Context(), savedUser)
+		require.NoError(t, err)
+
+		// Update user image
+		tmpKey := uploadTestImage(t, srv, "")
+		updateUserRequest := users.UpdateUserRequest{
+			AvatarKey: &tmpKey,
+		}
+		updateStatus, _ := doRequest(t, srv,
+			http.MethodPatch,
+			"/api/v1/users/me",
+			updateUserRequest)
+		require.Equal(t, http.StatusOK, updateStatus)
+
+		// Find the avatar key
+		updatedUser, err := store.GetUserByUsername(t.Context(), "testuser")
+		require.NoError(t, err)
+		avatarKey := *updatedUser.AvatarKey
+
+		// Delete user
+		deleteStatus, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/users/me",
+			nil)
+
+		require.Equal(t, http.StatusNoContent, deleteStatus)
+
+		// Check that the user is actually deleted
+		getStatus, _ := doRequest(t, srv,
+			http.MethodGet,
+			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
+			nil)
+
+		require.Equal(t, http.StatusNotFound, getStatus)
+
+		// Check the avatar key is also deleted
+		requireObjectDeleted(t, objStorage, avatarKey)
 	})
 }
 
@@ -420,15 +205,7 @@ func TestUpdateUser(t *testing.T) {
 		require.Equal(t, *updateUserRequest.DisplayName, response.DisplayName)
 
 		// Check that the user is actually updated
-		getStatus, getBody := doRequest(t, srv,
-			http.MethodGet,
-			fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username),
-			nil)
-
-		require.Equal(t, http.StatusOK, getStatus)
-
-		var getResponse users.UserResponse
-		require.NoError(t, json.Unmarshal(getBody, &getResponse))
+		getResponse := getUser(t, srv, *updateUserRequest.Username)
 
 		require.Equal(t, *updateUserRequest.Username, getResponse.Username)
 		require.Equal(t, *updateUserRequest.DisplayName, getResponse.DisplayName)
@@ -463,15 +240,7 @@ func TestUpdateUser(t *testing.T) {
 		require.Equal(t, savedUser.Username, response.Username)
 
 		// Check that the user is actually updated
-		getStatus, getBody := doRequest(t, srv,
-			http.MethodGet,
-			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
-			nil)
-
-		require.Equal(t, http.StatusOK, getStatus)
-
-		var getResponse users.UserResponse
-		require.NoError(t, json.Unmarshal(getBody, &getResponse))
+		getResponse := getUser(t, srv, savedUser.Username)
 
 		require.Equal(t, *updateUserRequest.Bio, *getResponse.Bio)
 		require.Equal(t, savedUser.Username, getResponse.Username)
@@ -489,8 +258,8 @@ func TestUpdateUser(t *testing.T) {
 
 		// Send the update request
 		updateUserRequest := users.UpdateUserRequest{
-			Username:    new("newusername"),
-			DisplayName: new("New Display Name"),
+			Username:    new("   newusername  "),
+			DisplayName: new("  New Display Name "),
 		}
 
 		updateStatus, updateBody := doRequest(t, srv,
@@ -503,22 +272,14 @@ func TestUpdateUser(t *testing.T) {
 		var response users.UserResponse
 		require.NoError(t, json.Unmarshal(updateBody, &response))
 
-		require.Equal(t, *updateUserRequest.Username, response.Username)
-		require.Equal(t, *updateUserRequest.DisplayName, response.DisplayName)
+		require.Equal(t, strings.Trim(*updateUserRequest.Username, " "), response.Username)
+		require.Equal(t, strings.Trim(*updateUserRequest.DisplayName, " "), response.DisplayName)
 
 		// Check that the user is actually updated
-		getStatus, getBody := doRequest(t, srv,
-			http.MethodGet,
-			fmt.Sprintf("/api/v1/users/%s", *updateUserRequest.Username),
-			nil)
+		getResponse := getUser(t, srv, strings.Trim(*updateUserRequest.Username, " "))
 
-		require.Equal(t, http.StatusOK, getStatus)
-
-		var getResponse users.UserResponse
-		require.NoError(t, json.Unmarshal(getBody, &getResponse))
-
-		require.Equal(t, *updateUserRequest.Username, getResponse.Username)
-		require.Equal(t, *updateUserRequest.DisplayName, getResponse.DisplayName)
+		require.Equal(t, "newusername", getResponse.Username)
+		require.Equal(t, "New Display Name", getResponse.DisplayName)
 	})
 	t.Run("update avatar key", func(t *testing.T) {
 		srv, store := newTestServer(t, auth.Identity{Id: "id"})
@@ -551,22 +312,27 @@ func TestUpdateUser(t *testing.T) {
 
 		require.Equal(t, savedUser.Username, response.Username)
 		require.NotNil(t, response.AvatarUrl)
+		require.NotEmpty(t, *response.AvatarUrl)
 		require.NotEqual(t, *updateUserRequest.AvatarKey, *response.AvatarUrl)
 
 		// Check that the user is actually updated
-		getStatus, getBody := doRequest(t, srv,
-			http.MethodGet,
-			fmt.Sprintf("/api/v1/users/%s", savedUser.Username),
-			nil)
-
-		require.Equal(t, http.StatusOK, getStatus)
-
-		var getResponse users.UserResponse
-		require.NoError(t, json.Unmarshal(getBody, &getResponse))
+		getResponse := getUser(t, srv, savedUser.Username)
 
 		require.Equal(t, savedUser.Username, getResponse.Username)
 		require.NotNil(t, getResponse.AvatarUrl)
-		require.NotEqual(t, *updateUserRequest.AvatarKey, *getResponse.AvatarUrl)
+		require.NotEmpty(t, *getResponse.AvatarUrl)
+
+		// Check stored key
+		user, err := store.GetUserByUsername(t.Context(), savedUser.Username)
+		require.NoError(t, err)
+		require.NotNil(t, user.AvatarKey)
+		require.NotEmpty(t, *user.AvatarKey)
+		require.NotEqual(t, tmpKey, *user.AvatarKey)
+
+		_, err = objStorage.HeadObject(t.Context(), *user.AvatarKey)
+		require.NoError(t, err)
+
+		requireObjectDeleted(t, objStorage, tmpKey)
 	})
 	t.Run("rejects another user's upload", func(t *testing.T) {
 		srv, store := newTestServer(t, auth.Identity{Id: "id"})

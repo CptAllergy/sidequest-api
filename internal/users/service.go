@@ -18,7 +18,7 @@ type store interface {
 	CreateUser(ctx context.Context, arg db.CreateUserParams) (db.User, error)
 	GetUserById(ctx context.Context, id string) (db.User, error)
 	GetUserByUsername(ctx context.Context, username string) (db.User, error)
-	DeleteUser(ctx context.Context, id string) error
+	DeleteUser(ctx context.Context, id string) (db.User, error)
 	UpdateUser(ctx context.Context, arg db.UpdateUserParams) (db.User, error)
 }
 
@@ -74,7 +74,7 @@ func (s *srv) GetById(ctx context.Context, id string) (User, error) {
 	}
 
 	var url *string
-	if row.AvatarKey == nil {
+	if row.AvatarKey != nil {
 		url, err = s.media.CreatePresignedGetUrl(ctx, *row.AvatarKey)
 		if err != nil {
 			slog.Error("Failed to create presigned get URL for user avatar", "userId", row.ID, "imageKey", *row.AvatarKey, "error", err)
@@ -86,13 +86,22 @@ func (s *srv) GetById(ctx context.Context, id string) (User, error) {
 
 func (s *srv) Delete(ctx context.Context, id string) error {
 	// TODO delete something in zitadel??
-	// TODO delete user images in storage (user images not yet implemented)
-	err := s.store.DeleteUser(ctx, id)
+	row, err := s.store.DeleteUser(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
+	}
+
+	// TODO all quests and quest images should be deleted as well, maybe in an outbox service?
+
+	if row.AvatarKey != nil {
+		// TODO consider using outbox pattern for deletions
+		err := s.media.DeleteImage(ctx, *row.AvatarKey)
+		if err != nil {
+			slog.Error("Failed to to delete avatar after user deletion", "userId", row.ID, "avatarKey", *row.AvatarKey, "error", err)
+		}
 	}
 
 	return nil
@@ -140,10 +149,12 @@ func (s *srv) Update(ctx context.Context, userId string, user UpdateUserRequest)
 	}
 
 	if user.AvatarKey != nil {
-		// User saved, delete the original image in tmp/
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		go s.media.DeleteTemporaryImage(ctx, *user.AvatarKey)
+		go func(key string) {
+			// User saved, delete the original image in tmp/
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.media.DeleteTemporaryImage(ctx, key)
+		}(*user.AvatarKey)
 	}
 
 	var url *string

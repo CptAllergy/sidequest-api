@@ -6,7 +6,7 @@ import (
 
 func toUserResponse(u User) UserResponse {
 	return UserResponse{
-		ID:          u.ID,
+		Id:          u.ID,
 		Username:    u.Username,
 		DisplayName: u.DisplayName,
 		AvatarUrl:   u.AvatarUrl,

@@ -95,6 +95,7 @@ func (s *srv) ListByUserId(
 		// Failure to map a quest doesn't fail the whole page
 		if err != nil {
 			slog.Error("Failed to map quest from database", "questId", row.ID, "error", err)
+			continue
 		}
 		mappedQuests = append(mappedQuests, mappedQuest)
 	}
@@ -140,13 +141,23 @@ func (s *srv) Create(ctx context.Context, userId string, quest CreateQuestReques
 	}
 
 	if quest.ImageKey != nil {
-		// Quest saved, delete the original image in tmp/
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		go s.media.DeleteTemporaryImage(ctx, *quest.ImageKey)
+		go func(key string) {
+			// Quest saved, delete the original image in tmp/
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.media.DeleteTemporaryImage(ctx, key)
+		}(*quest.ImageKey)
 	}
 
-	return toQuestFromRow(createdQuest, nil)
+	var url *string
+	if createdQuest.ImageKey != nil {
+		url, err = s.media.CreatePresignedGetUrl(ctx, *createdQuest.ImageKey)
+		if err != nil {
+			slog.Error("Failed to create presigned get URL for quest image", "questId", createdQuest.ID, "imageKey", *createdQuest.ImageKey, "error", err)
+		}
+	}
+
+	return toQuestFromRow(createdQuest, url)
 }
 
 func (s *srv) GetById(ctx context.Context, userId string, questId string) (Quest, error) {
@@ -178,11 +189,10 @@ func (s *srv) Delete(ctx context.Context, userId string, questId string) error {
 		return err
 	}
 
-	if row.ImageKey != nil {
-		if err = s.media.DeleteQuestImages(ctx, row.ID.String()); err != nil {
-			// TODO consider using transactional outbox pattern do delete the images
-			slog.ErrorContext(ctx, "Failed to delete quest images", "questId", row.ID, "err", err)
-		}
+	// Delete all associated images
+	if err = s.media.DeleteQuestImages(ctx, row.ID.String()); err != nil {
+		// TODO consider using transactional outbox pattern do delete the images
+		slog.ErrorContext(ctx, "Failed to delete quest images", "questId", row.ID, "err", err)
 	}
 
 	return nil
@@ -215,11 +225,11 @@ func (s *srv) CreateUserEntry(
 		return err
 	})
 	if err != nil {
-		s.cleanupEntryContent(ctx, content)
+		s.errorEntryContent(ctx, content)
 		return Entry{}, err
 	}
 
-	// TODO can delete the original image in tmp/ here, but it will be deleted periodically anyway, so not urgent
+	s.cleanupEntryContent(ctx, entryInput.Content)
 
 	createdEntry, err = s.withEntryImageUrl(ctx, createdEntry)
 	if err != nil {
@@ -324,12 +334,29 @@ func (s *srv) prepareEntryContent(ctx context.Context, userId string, questId st
 	}
 }
 
-// cleanupEntryContent undoes any preparation done in prepareEntryContent in case of an error during entry creation. For image entries, it deletes the promoted image to avoid orphaned files.
-func (s *srv) cleanupEntryContent(ctx context.Context, entry EntryContent) {
+// errorEntryContent undoes any preparation done in prepareEntryContent in case of an error during entry creation. For image entries, it deletes the promoted image to avoid orphaned files.
+func (s *srv) errorEntryContent(ctx context.Context, entry EntryContent) {
 	switch in := entry.(type) {
 	case EntryImageContent:
 		// TODO This can fail, check if transactional outbox pattern is needed to delete the image later
 		s.media.DeleteOrphanedImage(ctx, in.ImageKey)
+	case EntryTextContent, EntryLinkContent:
+		// No error setup for text or link entries
+	default:
+		slog.ErrorContext(ctx, "Unknown entry content type during error", "type", fmt.Sprintf("%T", in))
+	}
+}
+
+// cleanupEntryContent cleans up temporary entry creation setup. For image entries, it removes the tmp image.
+func (s *srv) cleanupEntryContent(ctx context.Context, entry EntryContentUserInput) {
+	switch in := entry.(type) {
+	case EntryImageContent:
+		go func(key string) {
+			// Entry saved, delete the original image in tmp/
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.media.DeleteTemporaryImage(ctx, key)
+		}(in.ImageKey)
 	case EntryTextContent, EntryLinkContent:
 		// No cleanup needed for text or link entries
 	default:
@@ -425,7 +452,7 @@ func (s *srv) authorizeQuestOwner(ctx context.Context, questId string, userId st
 	return row, nil
 }
 
-// authorizeQuestOwner checks if entry with entryId is owned by userId. Returns the entry if it's authorized
+// authorizeEntryOwner checks if entry with entryId is owned by userId. Returns the entry if it's authorized
 func (s *srv) authorizeEntryOwner(ctx context.Context, entryId string, userId string) (db.QuestEntry, error) {
 	var pgUUID pgtype.UUID
 	err := pgUUID.Scan(entryId)
