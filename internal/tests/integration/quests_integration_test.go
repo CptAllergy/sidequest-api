@@ -775,6 +775,17 @@ func TestDeleteQuest(t *testing.T) {
 
 		require.Equal(t, http.StatusNotFound, status)
 	})
+	t.Run("delete a quest that doesn't exist", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+
+		statusDelete, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+uuid.NewString(),
+			nil)
+
+		require.Equal(t, http.StatusNotFound, statusDelete)
+	})
 }
 func TestCreateEntry(t *testing.T) {
 	t.Run("create a new text entry", func(t *testing.T) {
@@ -940,7 +951,10 @@ func TestCreateEntry(t *testing.T) {
 		require.NotEmpty(t, receivedEntry.Content.(quests.EntryImageContentResponse).ImageUrl)
 
 		// Check stored key
-		e, err := store.GetQuestEntry(t.Context(), toUUID(t, receivedEntry.Id))
+		e, err := store.GetQuestEntry(t.Context(), db.GetQuestEntryParams{
+			ID:      toUUID(t, receivedEntry.Id),
+			QuestID: toUUID(t, quest.Id),
+		})
 		eContent := decodeJSON[quests.EntryImageContent](t, e.Content)
 		require.NoError(t, err)
 		require.NotEmpty(t, eContent.ImageKey)
@@ -1113,6 +1127,35 @@ func TestListQuestEntries(t *testing.T) {
 			require.NotEmpty(t, entry.Id)
 			require.Equal(t, quests.Text, entry.Type)
 		}
+	})
+	t.Run("get a status change entry saved directly to the store", func(t *testing.T) {
+		srv, store := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		content := quests.EntryStatusChangeContent{
+			OldStatus: string(quests.Started),
+			NewStatus: string(quests.Completed),
+		}
+		raw, err := json.Marshal(content)
+		require.NoError(t, err)
+
+		createdEntry, err := store.CreateQuestEntry(t.Context(), db.CreateQuestEntryParams{
+			QuestID: toUUID(t, quest.Id),
+			UserID:  quest.UserId,
+			Type:    string(quests.StatusChange),
+			Content: raw,
+		})
+		require.NoError(t, err)
+
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			"/api/v1/quests/"+quest.Id+"/entries",
+			nil)
+		require.Equal(t, http.StatusOK, status)
+		page := decodeEntryPage(t, body)
+		require.Len(t, page.Items, 1)
+		require.Equal(t, createdEntry.ID.String(), page.Items[0].Id)
+		require.Equal(t, quests.StatusChange, page.Items[0].Type)
 	})
 	t.Run("create multiple quests and entries, response only contains the entries for the chosen quest", func(t *testing.T) {
 		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
@@ -1386,5 +1429,162 @@ func TestListQuestEntriesCursor(t *testing.T) {
 			nil)
 
 		require.Equal(t, http.StatusBadRequest, status)
+	})
+}
+
+func TestDeleteEntry(t *testing.T) {
+	t.Run("delete a text entry", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		entry := createEntry(t, srv, quest.Id, quests.Text)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+entry.Id,
+			nil)
+		require.Equal(t, http.StatusNoContent, status)
+
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			"/api/v1/quests/"+quest.Id+"/entries",
+			nil)
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, decodeEntryPage(t, body).Items)
+	})
+	t.Run("delete a link entry", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		entry := createEntry(t, srv, quest.Id, quests.Link)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+entry.Id,
+			nil)
+		require.Equal(t, http.StatusNoContent, status)
+
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			"/api/v1/quests/"+quest.Id+"/entries",
+			nil)
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, decodeEntryPage(t, body).Items)
+	})
+	t.Run("deleting an image entry removes its image from storage", func(t *testing.T) {
+		srv, store := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		entry := createEntry(t, srv, quest.Id, quests.Image)
+
+		savedEntry, err := store.GetQuestEntry(t.Context(), db.GetQuestEntryParams{
+			ID:      toUUID(t, entry.Id),
+			QuestID: toUUID(t, quest.Id),
+		})
+		require.NoError(t, err)
+		imageContent := decodeJSON[quests.EntryImageContent](t, savedEntry.Content)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+entry.Id,
+			nil)
+		require.Equal(t, http.StatusNoContent, status)
+		requireObjectDeleted(t, objStorage, imageContent.ImageKey)
+	})
+	t.Run("delete a status change entry saved directly to the store", func(t *testing.T) {
+		srv, store := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		raw, err := json.Marshal(quests.EntryStatusChangeContent{
+			OldStatus: string(quests.Started),
+			NewStatus: string(quests.Completed),
+		})
+		require.NoError(t, err)
+
+		createdEntry, err := store.CreateQuestEntry(t.Context(), db.CreateQuestEntryParams{
+			QuestID: toUUID(t, quest.Id),
+			UserID:  quest.UserId,
+			Type:    string(quests.StatusChange),
+			Content: raw,
+		})
+		require.NoError(t, err)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+createdEntry.ID.String(),
+			nil)
+		require.Equal(t, http.StatusNoContent, status)
+
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			"/api/v1/quests/"+quest.Id+"/entries",
+			nil)
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, decodeEntryPage(t, body).Items)
+	})
+	t.Run("deleting an entry leaves other quest entries intact", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		entryToDelete := createEntry(t, srv, quest.Id, quests.Text)
+		entryToKeep := createEntry(t, srv, quest.Id, quests.Link)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+entryToDelete.Id,
+			nil)
+		require.Equal(t, http.StatusNoContent, status)
+
+		status, body := doRequest(t, srv,
+			http.MethodGet,
+			"/api/v1/quests/"+quest.Id+"/entries",
+			nil)
+		require.Equal(t, http.StatusOK, status)
+		remainingEntries := decodeEntryPage(t, body).Items
+		require.Len(t, remainingEntries, 1)
+		require.Equal(t, entryToKeep.Id, remainingEntries[0].Id)
+	})
+	t.Run("deleting another user's entry returns 404", func(t *testing.T) {
+		srv, store := newTestServer(t, auth.Identity{Id: "id"})
+		for _, user := range []db.CreateUserParams{
+			{ID: "alice", Username: "alice", DisplayName: "Alice"},
+			{ID: "bob", Username: "bob", DisplayName: "Bob"},
+		} {
+			_, err := store.CreateUser(t.Context(), user)
+			require.NoError(t, err)
+		}
+		quest := createQuestAs(t, srv, "alice", "title")
+		entry := createEntryAs(t, srv, "alice", quest.Id, quests.Text)
+
+		status, _ := doRequestAs(t, srv,
+			"bob",
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+entry.Id,
+			nil)
+		require.Equal(t, http.StatusNotFound, status)
+	})
+	t.Run("deleting an entry through a different quest returns 404", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+		otherQuest := createQuest(t, srv, "other title")
+		entry := createEntry(t, srv, quest.Id, quests.Text)
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+otherQuest.Id+"/entries/"+entry.Id,
+			nil)
+		require.Equal(t, http.StatusNotFound, status)
+	})
+	t.Run("deleting a nonexistent entry returns 404", func(t *testing.T) {
+		srv, _ := newTestServer(t, auth.Identity{Id: "id"})
+		createUser(t, srv, "tester")
+		quest := createQuest(t, srv, "title")
+
+		status, _ := doRequest(t, srv,
+			http.MethodDelete,
+			"/api/v1/quests/"+quest.Id+"/entries/"+uuid.NewString(),
+			nil)
+		require.Equal(t, http.StatusNotFound, status)
 	})
 }

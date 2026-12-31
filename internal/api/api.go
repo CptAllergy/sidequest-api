@@ -88,12 +88,13 @@ func (app *Application) mountQuests(r chi.Router, srv quests.Service, validate *
 	r.Route("/api/v1/quests", func(r chi.Router) {
 		r.Use(app.AuthMiddleware)
 		r.Use(app.AccountMiddleware)
+		r.Post("/", questHandler.Create)
 		r.Get("/", questHandler.ListMine)
 		r.Get("/{id}", questHandler.GetById)
-		r.Post("/", questHandler.Create)
-		r.Post("/{id}/entries", questHandler.CreateEntry)
-		r.Get("/{id}/entries", questHandler.ListQuestEntries)
 		r.Delete("/{id}", questHandler.Delete)
+		r.Post("/{questId}/entries", questHandler.CreateEntry)
+		r.Get("/{questId}/entries", questHandler.ListQuestEntries)
+		r.Delete("/{questId}/entries/{entryId}", questHandler.DeleteEntry)
 	})
 }
 

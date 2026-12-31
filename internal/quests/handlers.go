@@ -20,6 +20,7 @@ type Service interface {
 	Delete(ctx context.Context, userId string, questId string) error
 	CreateUserEntry(ctx context.Context, userId string, questId string, entryInput EntryUserInput) (Entry, error)
 	ListEntries(ctx context.Context, userId string, questId string, cursor *EntryCursor, limit int) (pagination.Page[Entry], error)
+	DeleteEntry(ctx context.Context, userId string, questId string, entryId string) error
 }
 
 type Handler struct {
@@ -152,7 +153,7 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateEntry(w http.ResponseWriter, r *http.Request) {
-	questId := chi.URLParam(r, "id")
+	questId := chi.URLParam(r, "questId")
 	userId, ok := auth.UserId(r.Context())
 	if !ok {
 		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -185,7 +186,7 @@ func (h *Handler) CreateEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) ListQuestEntries(w http.ResponseWriter, r *http.Request) {
-	questId := chi.URLParam(r, "id")
+	questId := chi.URLParam(r, "questId")
 	userId, ok := auth.UserId(r.Context())
 	if !ok {
 		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
@@ -238,7 +239,26 @@ func (h *Handler) ListQuestEntries(w http.ResponseWriter, r *http.Request) {
 		})
 }
 
-// TODO implement handlers
+func (h *Handler) DeleteEntry(w http.ResponseWriter, r *http.Request) {
+	questId := chi.URLParam(r, "questId")
+	entryId := chi.URLParam(r, "entryId")
+	userId, ok := auth.UserId(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	err := h.srv.DeleteEntry(r.Context(), userId, questId, entryId)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+
+	httpx.Write(w, http.StatusNoContent, nil)
+}
+
+// TODO implement update quest (patch replace given fields)
+// TODO implement update entry (put replace the whole object)
 //
 //func (q QuestHandler) UpdateQuest(w http.ResponseWriter, r *http.Request) {
 //	id := chi.URLParam(r, "id")

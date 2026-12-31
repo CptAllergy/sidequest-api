@@ -24,11 +24,11 @@ type store interface {
 	ListQuestsByUserIdFirst(ctx context.Context, arg db.ListQuestsByUserIdFirstParams) ([]db.Quest, error)
 	ListQuestsByUserIdAfter(ctx context.Context, arg db.ListQuestsByUserIdAfterParams) ([]db.Quest, error)
 	DeleteQuest(ctx context.Context, id pgtype.UUID) error
-	GetQuestEntry(ctx context.Context, id pgtype.UUID) (db.QuestEntry, error)
+	GetQuestEntry(ctx context.Context, arg db.GetQuestEntryParams) (db.QuestEntry, error)
 	ListQuestEntriesFirst(ctx context.Context, arg db.ListQuestEntriesFirstParams) ([]db.QuestEntry, error)
 	ListQuestEntriesAfter(ctx context.Context, arg db.ListQuestEntriesAfterParams) ([]db.QuestEntry, error)
 	CreateQuestEntry(ctx context.Context, arg db.CreateQuestEntryParams) (db.QuestEntry, error)
-	DeleteQuestEntry(ctx context.Context, id pgtype.UUID) error
+	DeleteQuestEntry(ctx context.Context, arg db.DeleteQuestEntryParams) error
 	DeleteAllQuestEntries(ctx context.Context, questID pgtype.UUID) error
 	TouchQuest(ctx context.Context, id pgtype.UUID) error
 }
@@ -225,7 +225,7 @@ func (s *srv) CreateUserEntry(
 		return err
 	})
 	if err != nil {
-		s.errorEntryContent(ctx, content)
+		s.deleteEntryContent(ctx, content)
 		return Entry{}, err
 	}
 
@@ -299,18 +299,32 @@ func (s *srv) ListEntries(ctx context.Context, userId string, questId string, cu
 	return pagination.Trim(mappedEntries, limit), nil
 }
 
-func (s *srv) DeleteEntry(ctx context.Context, userId string, entryId string) error {
-	row, err := s.authorizeEntryOwner(ctx, entryId, userId)
+func (s *srv) DeleteEntry(ctx context.Context, userId string, questId string, entryId string) error {
+	row, err := s.authorizeEntryOwner(ctx, questId, entryId, userId)
 	if err != nil {
 		return err
 	}
 
-	if err = s.store.DeleteQuestEntry(ctx, row.ID); err != nil {
+	var questUUID pgtype.UUID
+	err = questUUID.Scan(questId)
+	if err != nil {
+		return fmt.Errorf("%w: invalid UUID format for quest id %q: %v", ErrBadRequest, questId, err)
+	}
+
+	if err = s.store.DeleteQuestEntry(ctx, db.DeleteQuestEntryParams{
+		ID:      row.ID,
+		QuestID: questUUID,
+	}); err != nil {
 		return err
 	}
 
-	// TODO consider using transactional outbox pattern do delete the image
-	// TODO add logic to check if the entry has an image and delete it from storage
+	mappedEntry, err := toEntryFromRow(row)
+	if err != nil {
+		// Entry has been deleted so don't return an error
+		slog.ErrorContext(ctx, "Failed to map entry after deletion", "entryId", entryId, "error", err)
+		return nil
+	}
+	s.deleteEntryContent(ctx, mappedEntry.Content)
 
 	return nil
 }
@@ -334,16 +348,16 @@ func (s *srv) prepareEntryContent(ctx context.Context, userId string, questId st
 	}
 }
 
-// errorEntryContent undoes any preparation done in prepareEntryContent in case of an error during entry creation. For image entries, it deletes the promoted image to avoid orphaned files.
-func (s *srv) errorEntryContent(ctx context.Context, entry EntryContent) {
+// deleteEntryContent deletes any leftover content from an entry. For image entries, it deletes the promoted image to avoid orphaned files.
+func (s *srv) deleteEntryContent(ctx context.Context, entry EntryContent) {
 	switch in := entry.(type) {
 	case EntryImageContent:
 		// TODO This can fail, check if transactional outbox pattern is needed to delete the image later
 		s.media.DeleteOrphanedImage(ctx, in.ImageKey)
-	case EntryTextContent, EntryLinkContent:
-		// No error setup for text or link entries
+	case EntryTextContent, EntryLinkContent, EntryStatusChangeContent:
+		// Nothing else to delete
 	default:
-		slog.ErrorContext(ctx, "Unknown entry content type during error", "type", fmt.Sprintf("%T", in))
+		slog.ErrorContext(ctx, "Unknown entry content type during deletion", "type", fmt.Sprintf("%T", in))
 	}
 }
 
@@ -453,14 +467,23 @@ func (s *srv) authorizeQuestOwner(ctx context.Context, questId string, userId st
 }
 
 // authorizeEntryOwner checks if entry with entryId is owned by userId. Returns the entry if it's authorized
-func (s *srv) authorizeEntryOwner(ctx context.Context, entryId string, userId string) (db.QuestEntry, error) {
-	var pgUUID pgtype.UUID
-	err := pgUUID.Scan(entryId)
+func (s *srv) authorizeEntryOwner(ctx context.Context, questId string, entryId string, userId string) (db.QuestEntry, error) {
+	var entryUUID pgtype.UUID
+	err := entryUUID.Scan(entryId)
 	if err != nil {
 		return db.QuestEntry{}, fmt.Errorf("%w: invalid UUID format for entry id %q: %v", ErrBadRequest, entryId, err)
 	}
 
-	row, err := s.store.GetQuestEntry(ctx, pgUUID)
+	var questUUID pgtype.UUID
+	err = questUUID.Scan(questId)
+	if err != nil {
+		return db.QuestEntry{}, fmt.Errorf("%w: invalid UUID format for entry id %q: %v", ErrBadRequest, entryId, err)
+	}
+
+	row, err := s.store.GetQuestEntry(ctx, db.GetQuestEntryParams{
+		ID:      entryUUID,
+		QuestID: questUUID,
+	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return db.QuestEntry{}, ErrEntryNotFound

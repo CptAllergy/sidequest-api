@@ -22,7 +22,7 @@ WHERE id = $1;
 SELECT *
 FROM quests
 WHERE id = $1
-FOR SHARE;
+    FOR SHARE;
 
 -- name: CreateQuest :one
 INSERT INTO quests (id, user_id, title, description, type, status, image_key)
@@ -30,10 +30,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING *;
 
 -- name: TouchQuest :exec
-UPDATE quests SET updated_at = CURRENT_TIMESTAMP WHERE id = $1;
+UPDATE quests
+SET updated_at = CURRENT_TIMESTAMP
+WHERE id = $1;
 
 -- name: DeleteQuest :exec
-DELETE FROM quests WHERE id = $1;
+DELETE
+FROM quests
+WHERE id = $1;
 
 -- name: CreateQuestEntry :one
 INSERT INTO quest_entries (quest_id, user_id, type, content)
@@ -51,17 +55,23 @@ LIMIT @lim;
 SELECT *
 FROM quest_entries
 WHERE quest_id = @quest_id
-    AND (created_at, id) < (@after_created_at::timestamptz, @after_id::uuid)
+  AND (created_at, id) < (@after_created_at::timestamptz, @after_id::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT @lim;
 
 -- name: GetQuestEntry :one
 SELECT *
 FROM quest_entries
-WHERE id = $1;
+WHERE id = $1
+  AND quest_id = $2;
 
 -- name: DeleteQuestEntry :exec
-DELETE FROM quest_entries WHERE id = $1;
+DELETE
+FROM quest_entries
+WHERE id = $1
+  AND quest_id = $2;
 
 -- name: DeleteAllQuestEntries :exec
-DELETE FROM quest_entries WHERE quest_id = $1;
+DELETE
+FROM quest_entries
+WHERE quest_id = $1;

@@ -16,10 +16,10 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteAllQuestEntries(ctx context.Context, questID pgtype.UUID) error
 	DeleteQuest(ctx context.Context, id pgtype.UUID) error
-	DeleteQuestEntry(ctx context.Context, id pgtype.UUID) error
+	DeleteQuestEntry(ctx context.Context, arg DeleteQuestEntryParams) error
 	DeleteUser(ctx context.Context, id string) (User, error)
 	GetQuest(ctx context.Context, id pgtype.UUID) (Quest, error)
-	GetQuestEntry(ctx context.Context, id pgtype.UUID) (QuestEntry, error)
+	GetQuestEntry(ctx context.Context, arg GetQuestEntryParams) (QuestEntry, error)
 	GetQuestForShare(ctx context.Context, id pgtype.UUID) (Quest, error)
 	GetUserById(ctx context.Context, id string) (User, error)
 	GetUserByIdForShare(ctx context.Context, id string) (User, error)

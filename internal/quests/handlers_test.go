@@ -74,7 +74,7 @@ func TestHandler_Create_Ok(t *testing.T) {
 				Return(mockQuest(), nil).
 				Once()
 
-			res := createQuestRequest(t, h, tt.quest, true)
+			res := createQuestRequest(t, h, true, tt.quest)
 
 			assert.Equal(t, http.StatusOK, res.Code)
 			service.AssertExpectations(t)
@@ -164,7 +164,7 @@ func TestHandler_Create_BadRequest(t *testing.T) {
 			t.Parallel()
 			h, service := setupHandler(t)
 
-			res := createQuestRequest(t, h, tt.quest, true)
+			res := createQuestRequest(t, h, true, tt.quest)
 
 			assert.Equal(t, http.StatusBadRequest, res.Code)
 			service.AssertNotCalled(t, "Create")
@@ -176,7 +176,7 @@ func TestHandler_Create_Unauthorized(t *testing.T) {
 	t.Parallel()
 
 	h, service := setupHandler(t)
-	res := createQuestRequest(t, h, validCreateQuestRequest(), false)
+	res := createQuestRequest(t, h, false, validCreateQuestRequest())
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertNotCalled(t, "Create")
@@ -190,7 +190,7 @@ func TestHandler_Create_InternalError(t *testing.T) {
 		Return(Quest{}, errors.New("some error")).
 		Once()
 
-	res := createQuestRequest(t, h, validCreateQuestRequest(), true)
+	res := createQuestRequest(t, h, true, validCreateQuestRequest())
 
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
@@ -204,7 +204,7 @@ func TestHandler_GetById_Ok(t *testing.T) {
 		Return(mockQuest(), nil).
 		Once()
 
-	res := getByIdRequest(t, h, "quest-id", true)
+	res := getByIdRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusOK, res.Code)
 	service.AssertExpectations(t)
@@ -226,7 +226,7 @@ func TestHandler_GetById_NotFound(t *testing.T) {
 		Return(Quest{}, ErrQuestNotFound).
 		Once()
 
-	res := getByIdRequest(t, h, "quest-id", true)
+	res := getByIdRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -240,7 +240,7 @@ func TestHandler_GetById_Forbidden(t *testing.T) {
 		Return(Quest{}, ErrForbidden).
 		Once()
 
-	res := getByIdRequest(t, h, "quest-id", true)
+	res := getByIdRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -250,7 +250,7 @@ func TestHandler_GetById_Unauthorized(t *testing.T) {
 	t.Parallel()
 
 	h, service := setupHandler(t)
-	res := getByIdRequest(t, h, "quest-id", false)
+	res := getByIdRequest(t, h, false, "quest-id")
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertNotCalled(t, "GetById")
@@ -264,7 +264,7 @@ func TestHandler_GetById_InternalError(t *testing.T) {
 		Return(Quest{}, errors.New("some error")).
 		Once()
 
-	res := getByIdRequest(t, h, "quest-id", true)
+	res := getByIdRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
@@ -309,7 +309,7 @@ func TestHandler_ListMine_Ok(t *testing.T) {
 				Return(tt.page, nil).
 				Once()
 
-			res := listMineRequest(t, h, "", "", true)
+			res := listMineRequest(t, h, true, "", "")
 
 			assert.Equal(t, http.StatusOK, res.Code)
 			service.AssertExpectations(t)
@@ -357,7 +357,7 @@ func TestHandler_ListMine_BadRequest(t *testing.T) {
 			t.Parallel()
 
 			h, service := setupHandler(t)
-			res := listMineRequest(t, h, tt.limit, tt.cursor, true)
+			res := listMineRequest(t, h, true, tt.limit, tt.cursor)
 
 			assert.Equal(t, http.StatusBadRequest, res.Code)
 			service.AssertNotCalled(t, "ListByUserId")
@@ -369,7 +369,7 @@ func TestHandler_ListMine_Unauthorized(t *testing.T) {
 	t.Parallel()
 
 	h, service := setupHandler(t)
-	res := listMineRequest(t, h, "", "", false)
+	res := listMineRequest(t, h, false, "", "")
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertExpectations(t)
@@ -383,7 +383,7 @@ func TestHandler_ListMine_InternalError(t *testing.T) {
 		Return(pagination.Page[Quest]{}, errors.New("some error")).
 		Once()
 
-	res := listMineRequest(t, h, "", "", true)
+	res := listMineRequest(t, h, true, "", "")
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
 }
@@ -396,7 +396,7 @@ func TestHandler_Delete_Ok(t *testing.T) {
 		Return(nil).
 		Once()
 
-	res := deleteQuestRequest(t, h, "quest-id", true)
+	res := deleteQuestRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusNoContent, res.Code)
 	service.AssertExpectations(t)
@@ -410,7 +410,7 @@ func TestHandler_Delete_NotFound(t *testing.T) {
 		Return(ErrQuestNotFound).
 		Once()
 
-	res := deleteQuestRequest(t, h, "quest-id", true)
+	res := deleteQuestRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -424,7 +424,7 @@ func TestHandler_Delete_Forbidden(t *testing.T) {
 		Return(ErrForbidden).
 		Once()
 
-	res := deleteQuestRequest(t, h, "quest-id", true)
+	res := deleteQuestRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -434,7 +434,7 @@ func TestHandler_Delete_Unauthorized(t *testing.T) {
 	t.Parallel()
 
 	h, service := setupHandler(t)
-	res := deleteQuestRequest(t, h, "quest-id", false)
+	res := deleteQuestRequest(t, h, false, "quest-id")
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertNotCalled(t, "Delete")
@@ -448,7 +448,7 @@ func TestHandler_Delete_InternalError(t *testing.T) {
 		Return(errors.New("some error")).
 		Once()
 
-	res := deleteQuestRequest(t, h, "quest-id", true)
+	res := deleteQuestRequest(t, h, true, "quest-id")
 
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
@@ -570,7 +570,7 @@ func TestHandler_CreateEntry_Ok(t *testing.T) {
 				}, nil).
 				Once()
 
-			res := createEntryRequest(t, h, "quest-id", createEntryBody(t, input), true)
+			res := createEntryRequest(t, h, true, "quest-id", createEntryBody(t, input))
 
 			assert.Equal(t, http.StatusOK, res.Code)
 			service.AssertExpectations(t)
@@ -720,7 +720,7 @@ func TestHandler_CreateEntry_BadRequest(t *testing.T) {
 			t.Parallel()
 
 			h, service := setupHandler(t)
-			res := createEntryRequest(t, h, "quest-id", request, true)
+			res := createEntryRequest(t, h, true, "quest-id", request)
 
 			assert.Equal(t, http.StatusBadRequest, res.Code)
 			service.AssertNotCalled(t, "CreateUserEntry")
@@ -733,7 +733,7 @@ func TestHandler_CreateEntry_Unauthorized(t *testing.T) {
 
 	h, service := setupHandler(t)
 
-	res := createEntryRequest(t, h, "quest-id", validCreateEntryRequest(t), false)
+	res := createEntryRequest(t, h, false, "quest-id", validCreateEntryRequest(t))
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertNotCalled(t, "CreateUserEntry")
@@ -747,7 +747,7 @@ func TestHandler_CreateEntry_NotFound(t *testing.T) {
 		Return(Entry{}, ErrQuestNotFound).
 		Once()
 
-	res := createEntryRequest(t, h, "quest-id", validCreateEntryRequest(t), true)
+	res := createEntryRequest(t, h, true, "quest-id", validCreateEntryRequest(t))
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -761,7 +761,7 @@ func TestHandler_CreateEntry_Forbidden(t *testing.T) {
 		Return(Entry{}, ErrForbidden).
 		Once()
 
-	res := createEntryRequest(t, h, "quest-id", validCreateEntryRequest(t), true)
+	res := createEntryRequest(t, h, true, "quest-id", validCreateEntryRequest(t))
 
 	assert.Equal(t, http.StatusNotFound, res.Code)
 	service.AssertExpectations(t)
@@ -775,7 +775,7 @@ func TestHandler_CreateEntry_InternalError(t *testing.T) {
 		Return(Entry{}, errors.New("some error")).
 		Once()
 
-	res := createEntryRequest(t, h, "quest-id", validCreateEntryRequest(t), true)
+	res := createEntryRequest(t, h, true, "quest-id", validCreateEntryRequest(t))
 
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
@@ -874,7 +874,7 @@ func TestHandler_ListQuestEntries_Ok(t *testing.T) {
 				Return(tt.page, nil).
 				Once()
 
-			res := listQuestEntriesRequest(t, h, "quest-id", "", "", true)
+			res := listQuestEntriesRequest(t, h, true, "quest-id", "", "")
 
 			assert.Equal(t, http.StatusOK, res.Code)
 			service.AssertExpectations(t)
@@ -943,7 +943,7 @@ func TestHandler_ListQuestEntries_BadRequest(t *testing.T) {
 			t.Parallel()
 
 			h, service := setupHandler(t)
-			res := listQuestEntriesRequest(t, h, "quest-id", tt.limit, tt.cursor, true)
+			res := listQuestEntriesRequest(t, h, true, "quest-id", tt.limit, tt.cursor)
 
 			assert.Equal(t, http.StatusBadRequest, res.Code)
 			service.AssertNotCalled(t, "ListEntries")
@@ -955,7 +955,7 @@ func TestHandler_ListQuestEntries_Unauthorized(t *testing.T) {
 	t.Parallel()
 
 	h, service := setupHandler(t)
-	res := listQuestEntriesRequest(t, h, "quest-id", "", "", false)
+	res := listQuestEntriesRequest(t, h, false, "quest-id", "", "")
 
 	assert.Equal(t, http.StatusUnauthorized, res.Code)
 	service.AssertExpectations(t)
@@ -969,12 +969,78 @@ func TestHandler_ListQuestEntries_InternalError(t *testing.T) {
 		Return(pagination.Page[Entry]{}, errors.New("some error")).
 		Once()
 
-	res := listQuestEntriesRequest(t, h, "quest-id", "", "", true)
+	res := listQuestEntriesRequest(t, h, true, "quest-id", "", "")
 	assert.Equal(t, http.StatusInternalServerError, res.Code)
 	service.AssertExpectations(t)
 }
 
-func createQuestRequest(t *testing.T, h *Handler, quest CreateQuestRequest, hasIdentity bool) *httptest.ResponseRecorder {
+func TestHandler_DeleteEntry_Ok(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("DeleteEntry", mock.Anything, "user-id", "quest-id", "entry-id").
+		Return(nil).
+		Once()
+
+	res := deleteEntryRequest(t, h, true, "quest-id", "entry-id")
+
+	assert.Equal(t, http.StatusNoContent, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_DeleteEntry_NotFound(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("DeleteEntry", mock.Anything, "user-id", "quest-id", "entry-id").
+		Return(ErrEntryNotFound).
+		Once()
+
+	res := deleteEntryRequest(t, h, true, "quest-id", "entry-id")
+
+	assert.Equal(t, http.StatusNotFound, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_DeleteEntry_Forbidden(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("DeleteEntry", mock.Anything, "user-id", "quest-id", "entry-id").
+		Return(ErrForbidden).
+		Once()
+
+	res := deleteEntryRequest(t, h, true, "quest-id", "entry-id")
+
+	assert.Equal(t, http.StatusNotFound, res.Code)
+	service.AssertExpectations(t)
+}
+
+func TestHandler_DeleteEntry_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	res := deleteEntryRequest(t, h, false, "quest-id", "entry-id")
+
+	assert.Equal(t, http.StatusUnauthorized, res.Code)
+	service.AssertNotCalled(t, "DeleteEntry")
+}
+
+func TestHandler_DeleteEntry_InternalError(t *testing.T) {
+	t.Parallel()
+
+	h, service := setupHandler(t)
+	service.On("DeleteEntry", mock.Anything, "user-id", "quest-id", "entry-id").
+		Return(errors.New("some error")).
+		Once()
+
+	res := deleteEntryRequest(t, h, true, "quest-id", "entry-id")
+
+	assert.Equal(t, http.StatusInternalServerError, res.Code)
+	service.AssertExpectations(t)
+}
+
+func createQuestRequest(t *testing.T, h *Handler, hasIdentity bool, quest CreateQuestRequest) *httptest.ResponseRecorder {
 	t.Helper()
 
 	body, err := json.Marshal(quest)
@@ -991,7 +1057,7 @@ func createQuestRequest(t *testing.T, h *Handler, quest CreateQuestRequest, hasI
 	return res
 }
 
-func getByIdRequest(t *testing.T, h *Handler, questId string, hasIdentity bool) *httptest.ResponseRecorder {
+func getByIdRequest(t *testing.T, h *Handler, hasIdentity bool, questId string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/quests/"+questId, nil)
@@ -1010,7 +1076,7 @@ func getByIdRequest(t *testing.T, h *Handler, questId string, hasIdentity bool) 
 	return res
 }
 
-func listMineRequest(t *testing.T, h *Handler, limit string, cursor string, hasIdentity bool) *httptest.ResponseRecorder {
+func listMineRequest(t *testing.T, h *Handler, hasIdentity bool, limit string, cursor string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/quests"+limit+cursor, nil)
@@ -1024,7 +1090,7 @@ func listMineRequest(t *testing.T, h *Handler, limit string, cursor string, hasI
 	return res
 }
 
-func deleteQuestRequest(t *testing.T, h *Handler, questId string, hasIdentity bool) *httptest.ResponseRecorder {
+func deleteQuestRequest(t *testing.T, h *Handler, hasIdentity bool, questId string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodDelete, "/quests/"+questId, nil)
@@ -1043,7 +1109,7 @@ func deleteQuestRequest(t *testing.T, h *Handler, questId string, hasIdentity bo
 	return res
 }
 
-func createEntryRequest(t *testing.T, h *Handler, questId string, entry CreateEntryRequest, hasIdentity bool) *httptest.ResponseRecorder {
+func createEntryRequest(t *testing.T, h *Handler, hasIdentity bool, questId string, entry CreateEntryRequest) *httptest.ResponseRecorder {
 	t.Helper()
 
 	body, err := json.Marshal(entry)
@@ -1056,7 +1122,7 @@ func createEntryRequest(t *testing.T, h *Handler, questId string, entry CreateEn
 	}
 
 	routeCtx := chi.NewRouteContext()
-	routeCtx.URLParams.Add("id", questId)
+	routeCtx.URLParams.Add("questId", questId)
 	ctx = context.WithValue(ctx, chi.RouteCtxKey, routeCtx)
 
 	req = req.WithContext(ctx)
@@ -1066,7 +1132,7 @@ func createEntryRequest(t *testing.T, h *Handler, questId string, entry CreateEn
 	return res
 }
 
-func listQuestEntriesRequest(t *testing.T, h *Handler, questId string, limit string, cursor string, hasIdentity bool) *httptest.ResponseRecorder {
+func listQuestEntriesRequest(t *testing.T, h *Handler, hasIdentity bool, questId string, limit string, cursor string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	req := httptest.NewRequest(http.MethodGet, "/quests/"+questId+"/entries"+limit+cursor, nil)
@@ -1083,6 +1149,26 @@ func listQuestEntriesRequest(t *testing.T, h *Handler, questId string, limit str
 	res := httptest.NewRecorder()
 
 	h.ListQuestEntries(res, req)
+	return res
+}
+
+func deleteEntryRequest(t *testing.T, h *Handler, hasIdentity bool, questId string, entryId string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodDelete, "/quests/"+questId+"/entries"+entryId, nil)
+	ctx := req.Context()
+	if hasIdentity {
+		ctx = auth.SetIdentityToContext(ctx, auth.Identity{Id: "user-id"})
+	}
+
+	routeCtx := chi.NewRouteContext()
+	routeCtx.URLParams.Add("questId", questId)
+	routeCtx.URLParams.Add("entryId", entryId)
+	ctx = context.WithValue(ctx, chi.RouteCtxKey, routeCtx)
+	req = req.WithContext(ctx)
+
+	res := httptest.NewRecorder()
+	h.DeleteEntry(res, req)
 	return res
 }
 
@@ -1199,4 +1285,9 @@ func (m *MockQuestService) CreateUserEntry(ctx context.Context, userId string, q
 func (m *MockQuestService) ListEntries(ctx context.Context, userId string, questId string, cursor *EntryCursor, limit int) (pagination.Page[Entry], error) {
 	args := m.Called(ctx, userId, questId, cursor, limit)
 	return args.Get(0).(pagination.Page[Entry]), args.Error(1)
+}
+
+func (m *MockQuestService) DeleteEntry(ctx context.Context, userId string, questId string, entryId string) error {
+	args := m.Called(ctx, userId, questId, entryId)
+	return args.Error(0)
 }

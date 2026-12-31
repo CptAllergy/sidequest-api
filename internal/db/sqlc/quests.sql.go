@@ -86,7 +86,9 @@ func (q *Queries) CreateQuestEntry(ctx context.Context, arg CreateQuestEntryPara
 }
 
 const deleteAllQuestEntries = `-- name: DeleteAllQuestEntries :exec
-DELETE FROM quest_entries WHERE quest_id = $1
+DELETE
+FROM quest_entries
+WHERE quest_id = $1
 `
 
 func (q *Queries) DeleteAllQuestEntries(ctx context.Context, questID pgtype.UUID) error {
@@ -95,7 +97,9 @@ func (q *Queries) DeleteAllQuestEntries(ctx context.Context, questID pgtype.UUID
 }
 
 const deleteQuest = `-- name: DeleteQuest :exec
-DELETE FROM quests WHERE id = $1
+DELETE
+FROM quests
+WHERE id = $1
 `
 
 func (q *Queries) DeleteQuest(ctx context.Context, id pgtype.UUID) error {
@@ -104,11 +108,19 @@ func (q *Queries) DeleteQuest(ctx context.Context, id pgtype.UUID) error {
 }
 
 const deleteQuestEntry = `-- name: DeleteQuestEntry :exec
-DELETE FROM quest_entries WHERE id = $1
+DELETE
+FROM quest_entries
+WHERE id = $1
+  AND quest_id = $2
 `
 
-func (q *Queries) DeleteQuestEntry(ctx context.Context, id pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteQuestEntry, id)
+type DeleteQuestEntryParams struct {
+	ID      pgtype.UUID `json:"id"`
+	QuestID pgtype.UUID `json:"quest_id"`
+}
+
+func (q *Queries) DeleteQuestEntry(ctx context.Context, arg DeleteQuestEntryParams) error {
+	_, err := q.db.Exec(ctx, deleteQuestEntry, arg.ID, arg.QuestID)
 	return err
 }
 
@@ -139,10 +151,16 @@ const getQuestEntry = `-- name: GetQuestEntry :one
 SELECT id, quest_id, user_id, type, content, created_at, updated_at
 FROM quest_entries
 WHERE id = $1
+  AND quest_id = $2
 `
 
-func (q *Queries) GetQuestEntry(ctx context.Context, id pgtype.UUID) (QuestEntry, error) {
-	row := q.db.QueryRow(ctx, getQuestEntry, id)
+type GetQuestEntryParams struct {
+	ID      pgtype.UUID `json:"id"`
+	QuestID pgtype.UUID `json:"quest_id"`
+}
+
+func (q *Queries) GetQuestEntry(ctx context.Context, arg GetQuestEntryParams) (QuestEntry, error) {
+	row := q.db.QueryRow(ctx, getQuestEntry, arg.ID, arg.QuestID)
 	var i QuestEntry
 	err := row.Scan(
 		&i.ID,
@@ -160,7 +178,7 @@ const getQuestForShare = `-- name: GetQuestForShare :one
 SELECT id, user_id, title, description, type, status, image_key, created_at, updated_at
 FROM quests
 WHERE id = $1
-FOR SHARE
+    FOR SHARE
 `
 
 func (q *Queries) GetQuestForShare(ctx context.Context, id pgtype.UUID) (Quest, error) {
@@ -184,7 +202,7 @@ const listQuestEntriesAfter = `-- name: ListQuestEntriesAfter :many
 SELECT id, quest_id, user_id, type, content, created_at, updated_at
 FROM quest_entries
 WHERE quest_id = $1
-    AND (created_at, id) < ($2::timestamptz, $3::uuid)
+  AND (created_at, id) < ($2::timestamptz, $3::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $4
 `
@@ -365,7 +383,9 @@ func (q *Queries) ListQuestsByUserIdFirst(ctx context.Context, arg ListQuestsByU
 }
 
 const touchQuest = `-- name: TouchQuest :exec
-UPDATE quests SET updated_at = CURRENT_TIMESTAMP WHERE id = $1
+UPDATE quests
+SET updated_at = CURRENT_TIMESTAMP
+WHERE id = $1
 `
 
 func (q *Queries) TouchQuest(ctx context.Context, id pgtype.UUID) error {
